@@ -6,4 +6,4 @@ node_modules/
 dist/
 __pycache__/
 .pytest_cache/
-docs/
+docs/superpowers/

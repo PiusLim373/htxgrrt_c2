@@ -21,7 +21,7 @@ services:
       - ./c2_mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
 
   c2_fleet:
-    image: ${C2_FLEET_IMAGE}
+    image: ${C2_FLEET_IMAGE:-ghcr.io/piuslim373/c2_fleet_image:0.1.0}
     container_name: c2_fleet
     network_mode: host
     restart: unless-stopped
@@ -42,7 +42,7 @@ services:
       - c2_mosquitto
 
   c2_ui:
-    image: ${C2_UI_IMAGE}
+    image: ${C2_UI_IMAGE:-ghcr.io/piuslim373/c2_ui_image:0.1.0}
     container_name: c2_ui
     network_mode: host
     restart: unless-stopped

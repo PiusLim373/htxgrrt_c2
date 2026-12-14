@@ -1,6 +1,7 @@
 # c2_ui runtime: server deps only. dist/ and server/ are bind-mounted from app/c2_ui (c2-compose.yaml).
 # Build from the repo root:
-#   docker buildx build --builder default -f devops/c2_ui.Dockerfile -t c2_ui_image:0.1.0 --load .
+#   docker buildx build --builder default -f devops/c2_ui.Dockerfile -t ghcr.io/piuslim373/c2_ui_image:0.1.0 --load .
+#   docker push ghcr.io/piuslim373/c2_ui_image:0.1.0
 FROM node:22-slim
 LABEL org.opencontainers.image.source=https://github.com/PiusLim373/htxgrrt_c2
 

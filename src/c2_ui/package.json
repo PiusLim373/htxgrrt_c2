@@ -1,0 +1,32 @@
+{
+  "name": "c2_ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "oxlint src server",
+    "test": "node --import ./test/register-ext.mjs --test 'server/test/*.test.js' 'test/*.test.js'",
+    "start": "node server/c2_backend.js"
+  },
+  "dependencies": {
+    "express": "^5.2.1",
+    "fflate": "^0.8.4",
+    "http-proxy-middleware": "^3.0.5",
+    "mongodb": "^6.20.0",
+    "multer": "^2.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.1",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "oxlint": "^1.69.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "roslib": "^2.1.0",
+    "tailwindcss": "^4.3.1",
+    "vite": "^8.1.0"
+  }
+}

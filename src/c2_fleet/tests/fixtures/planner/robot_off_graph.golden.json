@@ -1,0 +1,40 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "p1": [
+   "POI1",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "cccccccc-0000-4000-8000-000000000003",
+  "x": 2,
+  "y": 2
+ },
+ "dest_reason": null,
+ "through": {
+  "ok": false,
+  "reason": "The robot is on cccccccc-0000-4000-8000-000000000003, which is not in this route. Relocalize it on one of the route's maps."
+ },
+ "to": {
+  "ok": false,
+  "reason": "The robot is on cccccccc-0000-4000-8000-000000000003, which is not in this route. Relocalize it on one of the route's maps."
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 308700,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "p1": 1.9500000000000002
+   }
+  },
+  "cccccccc-0000-4000-8000-000000000003": {
+   "sum": 308700,
+   "at_pins": {}
+  }
+ }
+}

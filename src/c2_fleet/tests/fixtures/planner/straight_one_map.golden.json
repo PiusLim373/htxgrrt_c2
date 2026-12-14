@@ -1,0 +1,153 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "s1": [
+   "Simple waypoint 1",
+   1
+  ],
+  "p1": [
+   "Door",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "aaaaaaaa-0000-4000-8000-000000000001",
+  "x": 1.5,
+  "y": 1.25
+ },
+ "dest_reason": null,
+ "through": {
+  "ok": true,
+  "reason": null,
+  "stops": [
+   "home",
+   "s1",
+   "p1"
+  ],
+  "legs": [
+   [
+    "home",
+    "s1"
+   ],
+   [
+    "s1",
+    "p1"
+   ]
+  ],
+  "robot_leg": {
+   "first": {
+    "x": 1.5,
+    "y": 1.25
+   },
+   "last": {
+    "x": 1,
+    "y": 1
+   }
+  },
+  "length_m": 7.801657681494233,
+  "waypoints": [
+   {
+    "id": 1,
+    "name": "Home",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 1,
+      "y": 1,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0.24740395925452294,
+      "w": 0.9689124217106447
+     }
+    },
+    "type": "home"
+   },
+   {
+    "id": 2,
+    "name": "Simple waypoint 1",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 4,
+      "y": 1,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+     }
+    },
+    "type": "simple"
+   },
+   {
+    "id": 3,
+    "name": "Door",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 7,
+      "y": 4,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0.5646424733950354,
+      "w": 0.8253356149096783
+     }
+    },
+    "type": "poi"
+   }
+  ]
+ },
+ "to": {
+  "ok": true,
+  "reason": null,
+  "stops": [
+   "p1"
+  ],
+  "legs": [],
+  "robot_leg": null,
+  "length_m": 6.149186938124422,
+  "waypoints": [
+   {
+    "id": 1,
+    "name": "Door",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 7,
+      "y": 4,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0.5646424733950354,
+      "w": 0.8253356149096783
+     }
+    },
+    "type": "poi"
+   }
+  ]
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 308700,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "s1": 0.9500000000000001,
+    "p1": 0.9500000000000001
+   }
+  }
+ }
+}

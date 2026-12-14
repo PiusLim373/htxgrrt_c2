@@ -1,0 +1,63 @@
+# htxgrrt C2: docker compose -f c2-compose.yaml --env-file .env up -d
+# Host network only: published ports fail on the Go2 (no iptables raw table).
+name: htxgrrt_c2
+
+services:
+  c2_mongo:
+    image: mongo:7
+    container_name: c2_mongo
+    network_mode: host
+    restart: unless-stopped
+    command: ["--bind_ip", "127.0.0.1", "--port", "27017"]
+    volumes:
+      - ${C2_DATA_DIR}/mongo:/data/db
+
+  c2_mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: c2_mosquitto
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./c2_mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  c2_fleet:
+    image: ${C2_FLEET_IMAGE}
+    container_name: c2_fleet
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - MAPS_DIR=/data/maps
+      - PHOTOS_DIR=/data/photos
+    # Writes the POI photos, owned by the user like the maps
+    user: "${C2_UID}:${C2_GID}"
+    working_dir: /app
+    command: ["sh", "-c", "exec uvicorn c2_fleet.main:app --host 127.0.0.1 --port $${C2_FLEET_PORT:-3002}"]
+    volumes:
+      - ./c2_fleet:/app/c2_fleet:ro
+      - ${C2_DATA_DIR}/maps:/data/maps:ro
+      - ${C2_DATA_DIR}/photos:/data/photos
+    depends_on:
+      - c2_mongo
+      - c2_mosquitto
+
+  c2_ui:
+    image: ${C2_UI_IMAGE}
+    container_name: c2_ui
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - MAPS_DIR=/data/maps
+      - PHOTOS_DIR=/data/photos
+    user: "${C2_UID}:${C2_GID}"
+    working_dir: /app
+    command: ["node", "server/c2_backend.js"]
+    volumes:
+      - ./c2_ui/dist:/app/dist:ro
+      - ./c2_ui/server:/app/server:ro
+      - ${C2_DATA_DIR}/maps:/data/maps
+      - ${C2_DATA_DIR}/photos:/data/photos:ro
+    depends_on:
+      - c2_mongo
+      - c2_fleet

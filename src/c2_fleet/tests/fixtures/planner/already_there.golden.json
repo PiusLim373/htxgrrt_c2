@@ -1,0 +1,36 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "p1": [
+   "POI1",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "aaaaaaaa-0000-4000-8000-000000000001",
+  "x": 4.2,
+  "y": 2.1
+ },
+ "dest_reason": "The robot is already at POI1.",
+ "through": {
+  "ok": false,
+  "reason": "The robot is already at POI1."
+ },
+ "to": {
+  "ok": false,
+  "reason": "The robot is already at POI1."
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 308700,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "p1": 1.9500000000000002
+   }
+  }
+ }
+}

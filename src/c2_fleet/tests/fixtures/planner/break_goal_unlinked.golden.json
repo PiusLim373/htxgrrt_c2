@@ -1,0 +1,56 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "s1": [
+   "Simple waypoint 1",
+   1
+  ],
+  "sw_a1": [
+   "Map switch 1",
+   1
+  ],
+  "sw_b1": [
+   "Map switch 2",
+   2
+  ],
+  "p2": [
+   "POI1",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "aaaaaaaa-0000-4000-8000-000000000001",
+  "x": 1.3,
+  "y": 1.1
+ },
+ "dest_reason": null,
+ "through": {
+  "ok": false,
+  "reason": "POI1 on annex has no links. Link it to a nearby point. Fix it in the graph editor."
+ },
+ "to": {
+  "ok": false,
+  "reason": "POI1 on annex has no links. Link it to a nearby point. Fix it in the graph editor."
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 308700,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "s1": 2.45,
+    "sw_a1": 0.9500000000000001
+   }
+  },
+  "bbbbbbbb-0000-4000-8000-000000000002": {
+   "sum": 308700,
+   "at_pins": {
+    "sw_b1": 1,
+    "p2": 1.9500000000000002
+   }
+  }
+ }
+}

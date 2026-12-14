@@ -1,0 +1,63 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "p1": [
+   "POI1",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "aaaaaaaa-0000-4000-8000-000000000001",
+  "x": 1,
+  "y": 1
+ },
+ "dest_reason": null,
+ "through": {
+  "ok": false,
+  "reason": "The robot cannot walk to any of the points from where it is. Add a Simple waypoint near the robot in the graph editor."
+ },
+ "to": {
+  "ok": true,
+  "reason": null,
+  "stops": [
+   "p1"
+  ],
+  "legs": [],
+  "robot_leg": null,
+  "length_m": 5.8309518948453,
+  "waypoints": [
+   {
+    "id": 1,
+    "name": "POI1",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 6,
+      "y": 4,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+     }
+    },
+    "type": "poi"
+   }
+  ]
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 214950.98703372478,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "p1": 1
+   }
+  }
+ }
+}

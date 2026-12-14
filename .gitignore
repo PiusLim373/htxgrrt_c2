@@ -1,0 +1,9 @@
+c2_revamp.md
+app/c2_ui/
+app/c2_fleet/
+app/.env
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+docs/

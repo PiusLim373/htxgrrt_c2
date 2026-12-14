@@ -1,0 +1,124 @@
+{
+ "names": {
+  "p1": [
+   "POI1",
+   1
+  ],
+  "s1": [
+   "Simple waypoint 1",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "aaaaaaaa-0000-4000-8000-000000000001",
+  "x": 2,
+  "y": 1
+ },
+ "dest_reason": null,
+ "through": {
+  "ok": true,
+  "reason": null,
+  "stops": [
+   "s1",
+   "p1"
+  ],
+  "legs": [
+   [
+    "s1",
+    "p1"
+   ]
+  ],
+  "robot_leg": {
+   "first": {
+    "x": 2,
+    "y": 1
+   },
+   "last": {
+    "x": 6,
+    "y": 4.2
+   }
+  },
+  "length_m": 9.14056224822998,
+  "waypoints": [
+   {
+    "id": 1,
+    "name": "Simple waypoint 1",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 6,
+      "y": 4.2,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+     }
+    },
+    "type": "simple"
+   },
+   {
+    "id": 2,
+    "name": "POI1",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 6,
+      "y": 1,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+     }
+    },
+    "type": "poi"
+   }
+  ]
+ },
+ "to": {
+  "ok": true,
+  "reason": null,
+  "stops": [
+   "p1"
+  ],
+  "legs": [],
+  "robot_leg": null,
+  "length_m": 4,
+  "waypoints": [
+   {
+    "id": 1,
+    "name": "POI1",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 6,
+      "y": 1,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+     }
+    },
+    "type": "poi"
+   }
+  ]
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 226118.83276844025,
+   "at_pins": {
+    "p1": 0.9500000000000001,
+    "s1": 0.8
+   }
+  }
+ }
+}

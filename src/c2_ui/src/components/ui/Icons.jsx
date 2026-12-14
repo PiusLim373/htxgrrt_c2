@@ -1,0 +1,252 @@
+// One line-icon set for the C2 pages: 24-unit grid, stroked in currentColor. No emoji.
+
+function Svg({ size = 16, children, ...rest }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...rest}
+    >
+      {children}
+    </svg>
+  )
+}
+
+// A battery filled to level (0-100).
+export const BatteryIcon = ({ level = 0, ...p }) => (
+  <Svg {...p}>
+    <rect x="2" y="7" width="18" height="10" rx="2" />
+    <path d="M22 11v2" />
+    {level > 0 && <rect x="4.5" y="9.5" width={Math.max(1, 13 * level / 100)} height="5" rx="0.5" fill="currentColor" stroke="none" />}
+  </Svg>
+)
+
+// A quadruped standing: body on top, head forward, legs as "< <".
+export const StandingIcon = (p) => (
+  <Svg {...p}>
+    <rect x="3" y="7" width="14" height="5" rx="1.5" />
+    <path d="M17 9h2.5l1.5-2" />
+    <path d="M7.5 12 5 15.5 7.5 19" />
+    <path d="M15.5 12 13 15.5 15.5 19" />
+  </Svg>
+)
+
+// Localized: a pin on the map.
+export const MapPinIcon = (p) => (
+  <Svg {...p}>
+    <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" />
+    <circle cx="12" cy="10" r="2.3" />
+  </Svg>
+)
+
+export const PauseIcon = (p) => (
+  <Svg {...p}>
+    <path d="M9 5v14M15 5v14" />
+  </Svg>
+)
+
+export const PlayIcon = (p) => (
+  <Svg {...p}>
+    <path d="M7 4.5v15l12-7.5z" />
+  </Svg>
+)
+
+export const StopIcon = (p) => (
+  <Svg {...p}>
+    <rect x="5.5" y="5.5" width="13" height="13" rx="1.5" fill="currentColor" />
+  </Svg>
+)
+
+export const CheckIcon = (p) => (
+  <Svg {...p}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Svg>
+)
+
+export const XIcon = (p) => (
+  <Svg {...p}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </Svg>
+)
+
+// Focus on the robot.
+export const TargetIcon = (p) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="7" />
+    <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+    <path d="M12 1v4M12 19v4M1 12h4M19 12h4" />
+  </Svg>
+)
+
+// The lidar scan: a radar sweep; slashed when hidden.
+export const LidarIcon = ({ off = false, ...p }) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="4.5" strokeDasharray="2 2.2" />
+    <path d="M12 12 18.4 5.6" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+    {off && <path d="M3 3l18 18" />}
+  </Svg>
+)
+
+// Follow the robot's map.
+export const FollowIcon = (p) => (
+  <Svg {...p}>
+    <path d="M12 3 19 20l-7-4-7 4z" />
+  </Svg>
+)
+
+export const CameraIcon = (p) => (
+  <Svg {...p}>
+    <path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z" />
+    <circle cx="12" cy="13.5" r="3.3" />
+  </Svg>
+)
+
+export const WarnIcon = (p) => (
+  <Svg {...p}>
+    <path d="M12 3.5 22 20H2z" />
+    <path d="M12 10v4.5" />
+    <circle cx="12" cy="17.3" r="0.6" fill="currentColor" />
+  </Svg>
+)
+
+// Maps out of date: two sheets with a sync arrow.
+export const MapsIcon = (p) => (
+  <Svg {...p}>
+    <path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z" />
+    <path d="M9 4v13.5M15 6.5V20" />
+  </Svg>
+)
+
+export const ChevronIcon = ({ up = false, ...p }) => (
+  <Svg {...p} strokeWidth="2.4">
+    <path d={up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+  </Svg>
+)
+
+// Relocalize: set the robot's pose again.
+export const RelocalizeIcon = (p) => (
+  <Svg {...p}>
+    <path d="M20 12a8 8 0 1 1-2.4-5.7" />
+    <path d="M20 4v4h-4" />
+    <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+  </Svg>
+)
+
+// Go through links: dots joined by a path.
+export const LinksIcon = (p) => (
+  <Svg {...p}>
+    <circle cx="5" cy="18" r="2" />
+    <circle cx="12" cy="7" r="2" />
+    <circle cx="19" cy="16" r="2" />
+    <path d="M6.2 16.3 10.8 8.8M13.3 8.6l4.6 5.8" />
+  </Svg>
+)
+
+// Placed by auto match: can't be moved by hand.
+export const LockIcon = (p) => (
+  <Svg {...p}>
+    <rect x="5" y="11" width="14" height="9" rx="1.8" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Svg>
+)
+
+// Open in a new tab: a square with an arrow out.
+export const ExternalIcon = (p) => (
+  <Svg {...p}>
+    <path d="M14 4h6v6" />
+    <path d="M20 4 11 13" />
+    <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </Svg>
+)
+
+// Four tiles: every map side by side.
+export const GridIcon = (p) => (
+  <Svg {...p}>
+    <rect x="3" y="3" width="7.5" height="7.5" rx="1" />
+    <rect x="13.5" y="3" width="7.5" height="7.5" rx="1" />
+    <rect x="3" y="13.5" width="7.5" height="7.5" rx="1" />
+    <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1" />
+  </Svg>
+)
+
+// Stacked sheets: maps laid on top of each other.
+export const LayersIcon = (p) => (
+  <Svg {...p}>
+    <path d="M12 3 2 8l10 5 10-5z" />
+    <path d="m2 12 10 5 10-5" />
+    <path d="m2 16 10 5 10-5" />
+  </Svg>
+)
+
+// One sheet: a single map.
+export const SheetIcon = (p) => (
+  <Svg {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="1.5" />
+  </Svg>
+)
+
+// A window with a right-hand panel: show the side panel.
+export const PanelIcon = (p) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M15 4v16" />
+  </Svg>
+)
+
+// Push the panel away to the right: hide it.
+export const PanelHideIcon = (p) => (
+  <Svg {...p}>
+    <path d="M4 12h11" />
+    <path d="m11 8 4 4-4 4" />
+    <path d="M20 4v16" />
+  </Svg>
+)
+
+// A floppy disk: save.
+export const SaveIcon = (p) => (
+  <Svg {...p}>
+    <path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z" />
+    <path d="M8 3v5h7V3" />
+    <rect x="7" y="13" width="10" height="6" rx="1" />
+  </Svg>
+)
+
+// Rows: the list view.
+export const ListIcon = (p) => (
+  <Svg {...p}>
+    <path d="M9 6h11" />
+    <path d="M9 12h11" />
+    <path d="M9 18h11" />
+    <circle cx="4.5" cy="6" r="1" fill="currentColor" />
+    <circle cx="4.5" cy="12" r="1" fill="currentColor" />
+    <circle cx="4.5" cy="18" r="1" fill="currentColor" />
+  </Svg>
+)
+
+// Three dots: more actions.
+export const MoreIcon = (p) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="1.3" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.3" fill="currentColor" />
+  </Svg>
+)
+
+// An open eye: names are shown (press to hide).
+export const EyeIcon = (p) => (
+  <Svg {...p}>
+    <path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+)
+
+// A struck-out eye: names are hidden (press to show).
+export const EyeOffIcon = (p) => (
+  <Svg {...p}>
+    <path d="M10.6 5.6A10 10 0 0 1 12 5.5c6.5 0 10 6.5 10 6.5a17 17 0 0 1-3 3.8" />
+    <path d="M6.6 6.6C3.6 8.5 2 12 2 12s3.5 6.5 10 6.5a9.7 9.7 0 0 0 5.4-1.6" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
+    <path d="m3 3 18 18" />
+  </Svg>
+)

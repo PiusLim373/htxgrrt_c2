@@ -1,0 +1,32 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "p1": [
+   "POI1",
+   1
+  ]
+ },
+ "robot_at": null,
+ "dest_reason": "The robot is not localized on any map. Relocalize it first.",
+ "through": {
+  "ok": false,
+  "reason": "The robot is not localized on any map. Relocalize it first."
+ },
+ "to": {
+  "ok": false,
+  "reason": "The robot is not localized on any map. Relocalize it first."
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 308700,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "p1": 1.9500000000000002
+   }
+  }
+ }
+}

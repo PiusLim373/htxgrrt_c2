@@ -1,0 +1,73 @@
+{
+ "names": {
+  "home": [
+   "Home",
+   1
+  ],
+  "s1": [
+   "Simple waypoint 1",
+   1
+  ],
+  "s2": [
+   "Simple waypoint 2",
+   2
+  ],
+  "p1": [
+   "POI1",
+   1
+  ]
+ },
+ "robot_at": {
+  "map": "aaaaaaaa-0000-4000-8000-000000000001",
+  "x": 1.3,
+  "y": 1.1
+ },
+ "dest_reason": null,
+ "through": {
+  "ok": false,
+  "reason": "POI1 is not connected to Home or Simple waypoint 1, where the route can get to on lab. Link the points in between. Fix it in the graph editor."
+ },
+ "to": {
+  "ok": true,
+  "reason": null,
+  "stops": [
+   "p1"
+  ],
+  "legs": [],
+  "robot_leg": null,
+  "length_m": 6.008327554319921,
+  "waypoints": [
+   {
+    "id": 1,
+    "name": "POI1",
+    "map_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "pose": {
+     "position": {
+      "x": 7,
+      "y": 3,
+      "z": 0
+     },
+     "orientation": {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 1
+     }
+    },
+    "type": "poi"
+   }
+  ]
+ },
+ "crossings": [],
+ "clearance": {
+  "aaaaaaaa-0000-4000-8000-000000000001": {
+   "sum": 308700,
+   "at_pins": {
+    "home": 0.9500000000000001,
+    "s1": 0.9500000000000001,
+    "s2": 2,
+    "p1": 0.9500000000000001
+   }
+  }
+ }
+}

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from c2_fleet.commands import (
     TIMEOUTS, CommandTimeout, GatewayDown, blocker, in_active_graph)
+from c2_fleet.event_log import KINDS, MAX_RETENTION_DAYS, SEVERITIES
 from c2_fleet.maps import maps_hash
 from c2_fleet.photos import MAX_UPLOAD_BYTES, safe_id, save_set
 from c2_fleet.pins import display_name
@@ -69,6 +70,17 @@ class AddRobot(BaseModel):
     ip: str = Field(min_length=1, max_length=64)
 
 
+class Retention(BaseModel):
+    days: int = Field(ge=1, le=MAX_RETENTION_DAYS)
+
+
+def note(state, robot_id, severity, kind, message, **kw):
+    """A log entry, when this C2 keeps a log."""
+    log = getattr(state, 'event_log', None)
+    if log is not None:
+        log.add(robot_id, severity, kind, message, **kw)
+
+
 def strip_port(host):
     # host:port -> host (IPv6 literals keep their colons)
     return host.rsplit(':', 1)[0] if host and host.count(':') == 1 else host
@@ -102,6 +114,9 @@ def handshake(body: Handshake, request: Request):
     ok, reason = state.registry.check(body.robot_id, ip, body.robot_info, body.ui_port,
                                       body.rosbridge_port, now, cameras=body.cameras)
     if not ok:
+        watcher = getattr(state, 'watcher', None)
+        if watcher is not None:
+            watcher.refused(body.robot_id, ip, reason, now)
         raise HTTPException(status_code=403, detail=reason)
     try:
         graph = state.active_graph() if state.active_graph else None
@@ -113,6 +128,9 @@ def handshake(body: Handshake, request: Request):
     state.registry.handshake(body.robot_id, body.robot_info, ip, body.ui_port,
                              body.rosbridge_port, now, graph_id=graph_id, graph_name=graph_name,
                              cameras=body.cameras)
+    note(state, body.robot_id, 'info', 'connection',
+         f'Handshake from {ip}: connected to C2' + (f', graph {graph_name}' if graph_name else ''),
+         at=now)
     host = c2_host(request)
     return {
         'map_ids': map_ids,
@@ -158,7 +176,10 @@ def pending(request: Request, ip: str | None = None):
 @router.post('/robots', status_code=201)
 def add_robot(body: AddRobot, request: Request):
     try:
-        return request.app.state.registry.add(body.ip, time.time())
+        view = request.app.state.registry.add(body.ip, time.time())
+        note(request.app.state, view['robot_id'], 'info', 'fleet',
+             f'Added to the fleet at {body.ip}', source='c2')
+        return view
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -168,7 +189,10 @@ def add_robot(body: AddRobot, request: Request):
 @router.post('/robots/{robot_id}/accept-ip')
 def accept_ip(robot_id: str, request: Request):
     try:
-        return request.app.state.registry.accept_ip(robot_id, time.time())
+        view = request.app.state.registry.accept_ip(robot_id, time.time())
+        note(request.app.state, robot_id, 'info', 'fleet', f'New IP accepted: {view["ip"]}',
+             source='c2')
+        return view
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -177,6 +201,7 @@ def accept_ip(robot_id: str, request: Request):
 def delete_robot(robot_id: str, request: Request):
     if not request.app.state.registry.remove(robot_id):
         raise HTTPException(status_code=404, detail='unknown robot')
+    note(request.app.state, robot_id, 'warning', 'fleet', 'Deleted from the fleet', source='c2')
     return Response(status_code=204)
 
 
@@ -216,27 +241,49 @@ async def relocalize(robot_id: str, body: Relocalize, request: Request):
         reason = in_active_graph([body.map_id], active_graph_or_503(state))
     if reason:
         raise HTTPException(status_code=409, detail=reason)
-    return await send_command(state, robot_id, 'relocalize', body.model_dump())
+    reply = await logged_command(state, robot_id, 'relocalize', body.model_dump(),
+                                 f'Relocalize sent: ({body.x:.2f}, {body.y:.2f}), '
+                                 f'{round(math.degrees(body.yaw))}°')
+    return reply
+
+
+async def logged_command(state, robot_id, kind, args, text):
+    """send_command, with what was sent and the robot's answer in the log."""
+    data = {'command': kind}
+    try:
+        reply = await send_command(state, robot_id, kind, args)
+    except HTTPException as exc:
+        note(state, robot_id, 'warning', 'command', f'{text}; not sent: {exc.detail}',
+             source='c2', data=data)
+        raise
+    answer = f'; the robot answered: {reply["message"]}' if reply['message'] else ''
+    note(state, robot_id, 'info' if reply['success'] else 'warning', 'command',
+         f'{text}{answer}', source='c2', data=data)
+    return reply
 
 
 @router.post('/robots/{robot_id}/pause')
 async def pause(robot_id: str, body: Pause, request: Request):
-    return await send_command(request.app.state, robot_id, 'pause', {'paused': body.paused})
+    return await logged_command(request.app.state, robot_id, 'pause', {'paused': body.paused},
+                                'Pause sent' if body.paused else 'Resume sent')
 
 
 @router.post('/robots/{robot_id}/cancel')
 async def cancel(robot_id: str, request: Request):
-    ex = request.app.state.executor
+    state = request.app.state
+    ex = state.executor
     if ex is None:
-        return await send_command(request.app.state, robot_id, 'cancel', {})
+        return await logged_command(state, robot_id, 'cancel', {}, 'Cancel sent')
     try:
-        return await ex.cancel(robot_id)
-    except RunRefused as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except GatewayDown as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except CommandTimeout as exc:
-        raise HTTPException(status_code=504, detail=str(exc)) from exc
+        reply = await ex.cancel(robot_id)
+    except (RunRefused, GatewayDown, CommandTimeout) as exc:
+        note(state, robot_id, 'warning', 'command', f'Cancel sent; not done: {exc}', source='c2',
+             data={'command': 'cancel'})
+        code = 409 if isinstance(exc, RunRefused) else 503 if isinstance(exc, GatewayDown) else 504
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+    note(state, robot_id, 'info' if reply['success'] else 'warning', 'command',
+         f'Cancel sent: {reply["message"]}', source='c2', data={'command': 'cancel'})
+    return reply
 
 
 # -- routes and runs --------------------------------------------------------------
@@ -320,9 +367,56 @@ async def take_photos(robot_id: str, body: PhotosBody, request: Request):
     if reason:
         raise HTTPException(status_code=409, detail=reason)
     try:
-        return await ex.start_photos(robot_id, body.graph_id, body.pin_id)
+        result = await ex.start_photos(robot_id, body.graph_id, body.pin_id)
     except RunRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    done = result['state'] == 'done'
+    note(state, robot_id, 'info' if done else 'warning', 'photos',
+         f'Photos {"saved" if done else "failed"}' + (f': {result["message"]}'
+                                                      if result['message'] else ''),
+         source='c2', data={'pin_id': body.pin_id})
+    return result
+
+
+# -- event log ----------------------------------------------------------------------
+
+def event_log_or_503(state):
+    log = getattr(state, 'event_log', None)
+    if log is None:
+        raise HTTPException(status_code=503, detail='C2 keeps no event log')
+    return log
+
+
+@router.get('/logs')
+def logs(request: Request,
+         robot: Annotated[list[str] | None, Query()] = None,
+         severity: Annotated[list[Literal['info', 'warning', 'error']] | None, Query()] = None,
+         kind: Annotated[list[str] | None, Query()] = None,
+         since: float | None = None, until: float | None = None,
+         q: Annotated[str | None, Query(max_length=200)] = None,
+         run_id: str | None = None, before: str | None = None, after: str | None = None,
+         limit: int = Query(200, ge=1, le=500)):
+    """Entries newest first: {entries, next}. Sync: Mongo reads run in the thread pool."""
+    try:
+        return event_log_or_503(request.app.state).query(
+            robots=robot, since=since, until=until, severities=severity, kinds=kind, text=q,
+            run_id=run_id, before=before, after=after, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get('/logs/meta')
+def logs_meta(request: Request):
+    log = event_log_or_503(request.app.state)
+    return {'severities': list(SEVERITIES), 'kinds': list(KINDS),
+            'retention_days': log.retention_days()}
+
+
+@router.put('/logs/retention')
+def set_retention(body: Retention, request: Request):
+    log = event_log_or_503(request.app.state)
+    log.set_retention(body.days)
+    return {'retention_days': log.retention_days()}
 
 
 def photo_pin_reason(state, graph_id, pin_id):

@@ -33,6 +33,7 @@
   --warning:       #FBBF24;
   --danger:        #F87171;
   --busy:          #A78BFA;
+  --info:          #60A5FA;
   color-scheme: dark;
 }
 
@@ -64,6 +65,7 @@
   --warning:       #B45309;
   --danger:        #DC2626;
   --busy:          #6D28D9;
+  --info:          #1D4ED8;
   color-scheme: light;
 }
 
@@ -159,6 +161,9 @@
     cursor: not-allowed;
   }
 
+  .c2-log-row:hover {
+    background: color-mix(in srgb, var(--accent-bright) 8%, transparent);
+  }
   /* Solid buttons on the robot cards. */
   .c2-fill {
     display: inline-flex;

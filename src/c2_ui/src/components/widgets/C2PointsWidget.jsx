@@ -262,7 +262,7 @@ export function C2PointsWidget({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <Field label={selected.type === 'action' ? 'Name (shown on the map)' : 'Label'}>
+              <Field label={selected.type === 'action' || selected.type === 'home' ? 'Name (shown on the map)' : 'Label'}>
                 <input
                   value={selected.label}
                   placeholder={defaultName(selected, pins)}

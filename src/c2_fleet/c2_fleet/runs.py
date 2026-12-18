@@ -49,6 +49,8 @@ NO_REST = 'Map switch did not localize, and C2 could not tell which switch the r
 NOT_READY_AFTER = ('Localized again, but the robot is paused or not in walking mode: send the '
                    'route again.')
 
+RUN_SEVERITY = {'errored': 'error', 'rejected': 'error', 'recovering': 'warning'}
+
 VIEW_KEYS = ('run_id', 'robot_id', 'graph_id', 'target', 'mode', 'stops', 'legs', 'state',
              'navplan_id', 'waypoint_index', 'waypoint_count', 'message', 'photo',
              'created_at', 'ended_at')
@@ -104,7 +106,7 @@ def plan_ok(reply):
 class RunExecutor:
 
     def __init__(self, registry, gateway, graphs, collection=None, tokens=None,
-                 sleep=asyncio.sleep, clock=time.time):
+                 sleep=asyncio.sleep, clock=time.time, event_log=None):
         self._registry = registry
         self._gw = gateway
         self.graphs = graphs
@@ -117,6 +119,8 @@ class RunExecutor:
         self._last = {}      # robot_id -> its last ended run
         self._tasks = set()
         self._last_navplan_id = 0
+        # EventLog (or None): every run event is also a log entry
+        self.event_log = event_log
 
     # -- lifecycle -------------------------------------------------------------
 
@@ -598,8 +602,15 @@ class RunExecutor:
 
     def _event(self, run, message):
         run['message'] = message
-        run['events'] = (run['events'] + [{'at': self._clock(), 'state': run['state'],
+        at = self._clock()
+        run['events'] = (run['events'] + [{'at': at, 'state': run['state'],
                                            'message': message}])[-EVENTS_KEPT:]
+        if self.event_log is not None:
+            target = run['target']['name']
+            self.event_log.add(run['robot_id'], RUN_SEVERITY.get(run['state'], 'info'), 'route',
+                               message if target in message else f'To {target}: {message}',
+                               source='c2', run_id=run['run_id'],
+                               data={'target': target, 'state': run['state']}, at=at)
 
     def _end(self, run, state, message):
         if self._over(run):

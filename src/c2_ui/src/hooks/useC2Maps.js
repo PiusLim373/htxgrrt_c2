@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { centreOn, fitView, normaliseMapEntry, rotateView, screenToPixel } from '../lib/c2Coords'
+import { centreOn, fitView, normaliseMapEntry, resizeView, rotateView, screenToPixel } from '../lib/c2Coords'
 import { buildClearanceGrid } from '../lib/c2Graph'
 
 // C2's map store, for the Path Editor and C2: the list, the images of the maps in `wanted`
@@ -78,9 +78,10 @@ function writeViews(entries) {
 }
 
 // Per-map views { scale, x, y, rot } for the Path Editor and C2. A map is fitted the first time
-// it is shown and then left where the user put it: a box that changes size keeps the zoom and
-// the same spot in its middle, a new ↻ angle turns the map about its middle, and where each map
-// was left (zoom and middle spot) is kept in this browser per graph, so it comes back as it was.
+// it is shown and then left where the user put it: a box that changes size (window, or tile to
+// full view) keeps the zoom relative to the fit and the spot in its middle, a new ↻ angle turns
+// the map about its middle, and where each map was left (zoom and middle spot) is kept in this
+// browser per graph, so it comes back as it was.
 export function useMapViews(graphId, shown, byId, images, rotOf) {
   const [views, setViews] = useState({})
   const [sizes, setSizes] = useState({})
@@ -109,10 +110,7 @@ export function useMapViews(graphId, shown, byId, images, rotOf) {
         const scale = saved ? (saved.zoom != null ? saved.zoom * fit.scale : saved.scale) : null
         view = saved ? centreOn({ scale, x: 0, y: 0, rot }, saved.cx, saved.cy, size) : fit
       } else {
-        if (was.width !== size.width || was.height !== size.height) {
-          const mid = screenToPixel(was.width / 2, was.height / 2, view)
-          view = centreOn(view, mid.x, mid.y, size)
-        }
+        if (was.width !== size.width || was.height !== size.height) view = resizeView(view, was, size, info)
         if ((view.rot ?? 0) !== rot) view = rotateView(view, rot, size)
       }
       laidOut.current.set(m, size)

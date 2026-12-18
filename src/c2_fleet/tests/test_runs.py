@@ -578,3 +578,44 @@ def test_run_ends_when_the_robot_drops_its_navplan(rig):
         assert out['message'] == f'The robot is no longer running this route (navplan {run["navplan_id"]}).'
         assert (await rig.go())['state'] == 'executing'
     run_async(scenario())
+
+
+# -- event log ------------------------------------------------------------------------------
+
+class LogRecorder:
+    def __init__(self):
+        self.entries = []
+
+    def add(self, robot_id, severity, kind, message, source='robot', run_id=None, data=None,
+            at=None):
+        self.entries.append((severity, kind, message, source, run_id))
+
+
+def test_run_events_go_to_the_event_log(rig):
+    rec = LogRecorder()
+    rig.ex.event_log = rec
+
+    async def scenario():
+        await rig.ex.load()
+        run = await rig.go()
+        rig.drive(run, 'idle', 'completed', idx=-1)
+        await rig.ex.idle()
+        return run
+
+    run = run_async(scenario())
+    assert rec.entries[0][:2] == ('info', 'route') and 'POI1' in rec.entries[0][2]
+    assert all(e[3] == 'c2' and e[4] == run['run_id'] for e in rec.entries)
+    assert rec.entries[-1][0] == 'info' and 'Arrived at POI1' in rec.entries[-1][2]
+
+
+def test_rejected_run_is_an_error_in_the_log(rig):
+    rec = LogRecorder()
+    rig.ex.event_log = rec
+    rig.gw.script['navplan'] = [{'success': False, 'message': 'busy'}]
+
+    async def scenario():
+        await rig.ex.load()
+        return await rig.go()
+
+    run_async(scenario())
+    assert rec.entries[-1][0] == 'error'

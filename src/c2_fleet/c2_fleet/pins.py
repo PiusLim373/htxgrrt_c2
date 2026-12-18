@@ -29,7 +29,8 @@ def default_name(pin, pins):
     n = display_number(pin, pins)
     t = pin.get('type')
     if t == 'home':
-        return 'Home'
+        # A lone Home is just "Home"; several are numbered like POIs.
+        return f'Home {n}' if len(pins_of_type(pins, 'home')) > 1 else 'Home'
     if t == 'map_switch':
         return f'Map switch {n}'
     return f'POI{n}' if t == 'action' else f'Simple waypoint {n}'

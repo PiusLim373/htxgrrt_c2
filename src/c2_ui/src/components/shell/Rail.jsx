@@ -1,11 +1,32 @@
-// The left rail: Dashboard, Maps & Graphs, and Settings at the bottom.
+// The left rail: Home (the Dashboard), Maps & Graphs, Missions, Fleet; Logs and Settings at
+// the bottom.
 const ICON = {
   dashboard: (
     <>
-      <rect x="3" y="3" width="7" height="9" rx="1" />
-      <rect x="14" y="3" width="7" height="5" rx="1" />
-      <rect x="14" y="12" width="7" height="9" rx="1" />
-      <rect x="3" y="16" width="7" height="5" rx="1" />
+      <path d="M3.5 11 12 4l8.5 7" />
+      <path d="M5.5 9.5V20h4.5v-5.5h4V20h4.5V9.5" />
+    </>
+  ),
+  missions: (
+    <>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <path d="M9 4V3h6v1" />
+      <path d="m8.5 11 1.5 1.5 3-3M8.5 16.5h7" />
+    </>
+  ),
+  fleet: (
+    <>
+      <rect x="2.5" y="10" width="11" height="9" rx="2" />
+      <path d="M6 14.5h.01M10 14.5h.01M8 10V7.5" />
+      <circle cx="8" cy="6.3" r="1.1" />
+      <path d="M15.5 12h4a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-4M18.5 12V9.5" />
+      <circle cx="18.5" cy="8.3" r="1.1" />
+    </>
+  ),
+  logs: (
+    <>
+      <path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" />
+      <path d="M14.5 3v4.5H19M8.5 12h7M8.5 15.5h7M8.5 19h4" />
     </>
   ),
   maps: (
@@ -23,8 +44,11 @@ const ICON = {
 }
 
 export const PAGES = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'dashboard', label: 'Home' },
   { id: 'maps', label: 'Maps and Graphs' },
+  { id: 'missions', label: 'Missions and Tasks' },
+  { id: 'fleet', label: 'Fleet' },
+  { id: 'logs', label: 'Logs', bottom: true },
   { id: 'settings', label: 'Settings', bottom: true },
 ]
 

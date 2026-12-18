@@ -71,6 +71,15 @@ export function centreOn(view, px, py, size) {
   return { ...view, x: size.width / 2 - at.x, y: size.height / 2 - at.y }
 }
 
+// The view for a box that changed from `from` to `to`: the same zoom relative to the fit and
+// the same spot in the middle, so the box frames the same part of the map.
+export function resizeView(view, from, to, info) {
+  const mid = screenToPixel(from.width / 2, from.height / 2, view)
+  const rot = view.rot ?? 0
+  const scale = view.scale * (fitView(info, to, 0.94, rot).scale / fitView(info, from, 0.94, rot).scale)
+  return centreOn({ ...view, scale }, mid.x, mid.y, to)
+}
+
 // The view turned to `rot`, about whatever is in the middle of the screen.
 export function rotateView(view, rot, size) {
   const mid = screenToPixel(size.width / 2, size.height / 2, view)

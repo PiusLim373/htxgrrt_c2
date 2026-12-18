@@ -101,7 +101,7 @@ function AutoMatch({ match, partner, mapLabel, disabled, onMatch, onOpenCombined
 
 // Non-modal, so the pin underneath can still be dragged while it is open.
 export function C2PinPopover({
-  anchor, bounds, mapName, pin, name, step, editable, homeTaken, partner, candidates, mapLabel = (m) => m,
+  anchor, bounds, mapName, pin, name, step, editable, partner, candidates, mapLabel = (m) => m,
   turnInfo, onLineUp, onType, onLink, onUnlink, onDelete, onClose, inline = false,
   match, onMatch, onOpenCombined, spots = [], onPlacePair,
 }) {
@@ -221,21 +221,18 @@ export function C2PinPopover({
   const details = (
     <>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-      {PIN_TYPES.map((t) => {
-        const taken = t === 'home' && homeTaken && pin.type !== 'home'
-        return (
-          <Button
-            key={t}
-            active={pin.type === t}
-            disabled={off || taken}
-            title={taken ? 'This route already has a Home' : PIN_META[t].hint}
-            onClick={() => onType(t)}
-          >
-            <C2PinGlyph type={t} size={15} />
-            {PIN_META[t].label}
-          </Button>
-        )
-      })}
+      {PIN_TYPES.map((t) => (
+        <Button
+          key={t}
+          active={pin.type === t}
+          disabled={off}
+          title={PIN_META[t].hint}
+          onClick={() => onType(t)}
+        >
+          <C2PinGlyph type={t} size={15} />
+          {PIN_META[t].label}
+        </Button>
+      ))}
     </div>
     {off && (
       <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>

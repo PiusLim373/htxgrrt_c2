@@ -16,7 +16,7 @@ export const PIN_META = {
   },
   home: {
     label: 'Home',
-    hint: 'Where the robot returns to. Link it into the route like any other point. One per route.',
+    hint: 'Where the robot returns to. Link it into the route like any other point.',
     colorVar: '--pin-home',
   },
   map_switch: {
@@ -71,7 +71,8 @@ export function displayNumber(pin, pins = []) {
 
 export function defaultName(pin, pins = []) {
   const n = displayNumber(pin, pins)
-  if (pin.type === 'home') return 'Home'
+  // A lone Home is just "Home"; several are numbered like POIs.
+  if (pin.type === 'home') return pinsOfType(pins, 'home').length > 1 ? `Home ${n}` : 'Home'
   if (pin.type === 'map_switch') return `Map switch ${n}`
   return pin.type === 'action' ? `POI${n}` : `Simple waypoint ${n}`
 }

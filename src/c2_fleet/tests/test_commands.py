@@ -160,3 +160,37 @@ def test_handshake_stores_cameras(tmp_path):
         assert c.post('/robots', json={'ip': '10.0.0.5'}).json()['cameras'] == ['front']
         c.post('/handshake', json={**body, 'cameras': ['front', 'wrist']}, headers=hdr)
         assert c.get('/robots/go2_01').json()['cameras'] == ['front', 'wrist']
+
+
+class LogRecorder:
+    def __init__(self):
+        self.entries = []
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def add(self, robot_id, severity, kind, message, **kw):
+        self.entries.append((severity, kind, message, kw.get('source')))
+
+
+@pytest.mark.parametrize('gateway, severity, says', [
+    (FakeGateway(), 'info', 'Pause sent; the robot answered: ok'),
+    (FakeGateway(reply={'success': False, 'message': 'not navigating'}), 'warning',
+     'not navigating'),
+    (FakeGateway(error=CommandTimeout('no reply')), 'warning', 'not sent'),
+])
+def test_commands_are_logged(tmp_path, gateway, severity, says):
+    settings = Settings(mongo_url='mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=300',
+                        maps_dir=str(tmp_path))
+    reg = RobotRegistry(expected_hash=lambda: HASH)
+    register(reg)
+    reg.on_status('go2_01', dict(CONNECTED), now=time.time())
+    rec = LogRecorder()
+    app = create_app(settings, registry=reg, gateway=gateway, event_log=rec)
+    with TestClient(app) as c:
+        c.post('/robots/go2_01/pause', json={'paused': True})
+    cmd = [e for e in rec.entries if e[1] == 'command']
+    assert len(cmd) == 1 and cmd[0][0] == severity and says in cmd[0][2] and cmd[0][3] == 'c2'

@@ -55,14 +55,14 @@ function robotView(info, size, position, rot) {
   return centreOn({ scale, x: 0, y: 0, rot }, g.x, g.y, size)
 }
 
-// The tester's step badge: simple and home pins get no name chip, so a route stop shows its
-// number here instead.
-function drawStepBadge(ctx, s, text) {
+// The tester's step badge: simple and home pins show no number, so a route stop shows its
+// number here instead. A Home's sits below, clear of its name chip.
+function drawStepBadge(ctx, s, text, below = false) {
   ctx.save()
   ctx.font = '700 11px Inter, system-ui, sans-serif'
   const w = ctx.measureText(text).width + 8
   const x = s.x + 11
-  const y = s.y - 26
+  const y = below ? s.y + 10 : s.y - 26
   ctx.beginPath()
   ctx.roundRect(x, y, w, 16, 3)
   ctx.fillStyle = 'rgba(11, 7, 16, 0.9)'
@@ -473,7 +473,7 @@ function ActiveDashboard({ robots, graphId }) {
     })
     const route = activePlan?.stops ?? (runActive ? runStops : NONE)
     route.forEach((p, i) => {
-      if (p.map === m && (p.type === 'simple' || p.type === 'home')) drawStepBadge(ctx, toScreen(p.x, p.y), `#${i + 1}`)
+      if (p.map === m && (p.type === 'simple' || p.type === 'home')) drawStepBadge(ctx, toScreen(p.x, p.y), `#${i + 1}`, p.type === 'home')
     })
   }
 

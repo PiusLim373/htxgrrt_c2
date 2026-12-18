@@ -11,3 +11,8 @@ export const planPreview = (robotId, targetPinId) =>
   api(`/api/fleet/robots/${encodeURIComponent(robotId)}/plan`, { method: 'POST', json: { target_pin_id: targetPinId } })
 export const listRuns = (robotId, limit = 20) =>
   api(`/api/fleet/runs?robot_id=${encodeURIComponent(robotId)}&limit=${limit}`)
+
+// The event log (c2_fleet /logs): filtered pages, newest first.
+export const listLogs = (query) => api(`/api/fleet/logs?${query}`)
+export const logsMeta = () => api('/api/fleet/logs/meta')
+export const setLogRetention = (days) => api('/api/fleet/logs/retention', { method: 'PUT', json: { days } })

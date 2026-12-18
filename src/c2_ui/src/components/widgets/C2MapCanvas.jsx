@@ -325,7 +325,10 @@ function drawPin(ctx, s, pin, color, selected, number, name) {
     return drawNameChip(ctx, s.x, s.y - HANDLE_ORBIT_PX - 10, name, true, color)
   }
   if (pin.type === 'simple') { drawSimple(ctx, s, color, selected); return null }
-  if (pin.type === 'home') { drawHome(ctx, s, color, selected); return null }
+  if (pin.type === 'home') {
+    drawHome(ctx, s, color, selected)
+    return drawNameChip(ctx, s.x, s.y - HOME_RADIUS - 6, name, selected, color)
+  }
   if (pin.type === 'map_switch') return drawAction(ctx, s, color, selected, '⇄', name)
   return drawAction(ctx, s, color, selected, number, name)
 }

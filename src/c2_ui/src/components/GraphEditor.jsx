@@ -8,7 +8,12 @@ import { C2PoiHoverCard, C2PoiViewer } from './widgets/C2PoiPhotos'
 import { WarningModal } from './ui/WarningModal'
 import { degToRad, fitView, screenToWorld, worldToScreen } from '../lib/c2Coords'
 import { isBarePrefix, newestFirst, todayPrefix } from '../lib/dates'
-import { EyeIcon, EyeOffIcon, LockIcon, PanelHideIcon, PanelIcon, SaveIcon, WarnIcon } from './ui/Icons'
+import {
+  CheckIcon, EyeIcon, EyeOffIcon, LayersIcon, LockIcon, MoveIcon, PanelHideIcon, PanelIcon, RefreshIcon, RotateIcon,
+  RotateLeftIcon, SaveIcon, WarnIcon,
+} from './ui/Icons'
+import { Btn, Pill, fieldStyle } from './ui/Page'
+import { Spinner } from './dashboard/ui'
 import { UnsavedModal } from './ui/UnsavedModal'
 import { confirmLeave, setLeaveGuard } from '../lib/leaveGuard'
 import { MapTag, ViewMenu } from './ui/ViewMenu'
@@ -74,37 +79,87 @@ function RotateControl({ deg, onChange }) {
     <span style={{ position: 'relative', display: 'inline-flex' }} onClick={stop} onPointerDown={stop}>
       <button
         className="btn-icon val-mono"
-        style={{ fontSize: 10, padding: '1px 7px', ...(open && { borderColor: 'var(--accent-bright)' }) }}
+        style={{ fontSize: 10, padding: '2px 7px', gap: 4, ...(open && { borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }) }}
         onClick={() => setOpen((o) => !o)}
-        title="Turn this map on screen"
+        title="Turn this map on screen only: the map itself and the robot are not changed"
+        aria-expanded={open}
       >
-        ↻ {deg}°
+        <RotateIcon size={11} />{deg}°
       </button>
       {open && (
         <div
           className="panel"
           style={{
-            position: 'absolute', top: 'calc(100% + 4px)', right: 0, zIndex: 30, width: 260, padding: 10,
-            display: 'flex', flexDirection: 'column', gap: 8, boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
-            textTransform: 'none', letterSpacing: 0,
+            position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 30, width: 272, padding: 12, borderRadius: 8,
+            display: 'flex', flexDirection: 'column', gap: 10, boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            textTransform: 'none', letterSpacing: 0, fontSize: 12,
           }}
         >
-          <input type="range" min={-180} max={180} step={1} value={deg} onChange={(e) => set(Number(e.target.value))} />
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <button className="btn-icon" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => set(deg - 90)}>⟲ 90°</button>
-            <button className="btn-icon" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => set(deg - 1)}>−1°</button>
-            <span className="val-mono" style={{ fontSize: 12, color: 'var(--text-h)', minWidth: 40, textAlign: 'center' }}>{deg}°</span>
-            <button className="btn-icon" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => set(deg + 1)}>+1°</button>
-            <button className="btn-icon" style={{ fontSize: 11, padding: '3px 8px' }} onClick={() => set(deg + 90)}>⟳ 90°</button>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+            <span style={{ fontWeight: 600, color: 'var(--text-h)' }}>Turn on screen</span>
+            <span style={{ flex: 1 }} />
+            <span className="val-mono" style={{ fontSize: 13 }}>{deg}°</span>
           </div>
+          <input type="range" min={-180} max={180} step={1} value={deg} onChange={(e) => set(Number(e.target.value))} aria-label="Angle" />
           <div style={{ display: 'flex', gap: 6 }}>
-            <button className="btn-icon" style={{ flex: 1, fontSize: 11, padding: '4px 8px' }} onClick={() => set(0)}>Reset</button>
-            <button className="btn-icon" style={{ flex: 1, fontSize: 11, padding: '4px 8px' }} onClick={() => setOpen(false)}>Done</button>
+            <Btn small icon={RotateLeftIcon} onClick={() => set(deg - 90)} style={{ flex: 1 }}>90°</Btn>
+            <Btn small onClick={() => set(deg - 1)} style={{ flex: 1 }}>−1°</Btn>
+            <Btn small onClick={() => set(deg + 1)} style={{ flex: 1 }}>+1°</Btn>
+            <Btn small icon={RotateIcon} onClick={() => set(deg + 90)} style={{ flex: 1 }}>90°</Btn>
+          </div>
+          <span style={{ fontSize: 11, color: 'var(--text-dim)', lineHeight: 1.45 }}>Only how C2 shows this map. The map and the robot are not changed.</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <Btn small onClick={() => set(0)}>Reset</Btn>
+            <span style={{ flex: 1 }} />
+            <Btn small primary onClick={() => setOpen(false)}>Done</Btn>
           </div>
         </div>
       )}
     </span>
   )
+}
+
+// One step of the Stacked View panel (apply, adjust, save as one map): an inset box.
+function StackSection({ icon: Icon, title, children }) {
+  return (
+    <div
+      style={{
+        margin: '0 12px 12px', padding: 10, borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 8,
+        border: '1px solid color-mix(in srgb, var(--accent-bright) 45%, transparent)',
+        background: 'color-mix(in srgb, var(--accent-bright) 7%, transparent)',
+      }}
+    >
+      <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, color: 'var(--text-h)' }}>
+        {Icon && <span style={{ color: 'var(--accent-bright)', display: 'inline-flex' }}><Icon size={14} /></span>}
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</span>
+      </span>
+      {children}
+    </div>
+  )
+}
+
+const StackFooter = ({ children }) => (
+  <div style={{ display: 'flex', alignItems: 'center', gap: 6, paddingTop: 8, borderTop: '1px solid var(--border)' }}>{children}</div>
+)
+
+// How one map sits on the reference: matching, matched (by walls or by hand), or rough.
+function MatchPill({ running, res, placing, frame, aligns, draft, map }) {
+  if (running) return <Pill tone="busy"><Spinner size={9} />Matching</Pill>
+  if (res?.error) return <Pill tone="warn" icon={WarnIcon}>No match</Pill>
+  if (res?.weak) return <Pill tone="warn" icon={WarnIcon} title="Too weak to use">Weak {Math.round(res.score * 100)}%</Pill>
+  if (placing) return <Pill tone="busy" icon={MoveIcon}>Placing</Pill>
+  if (frame?.source === 'walls') {
+    const parent = frame.parent
+    const saved = aligns[`${map}|${parent}`] ?? aligns[`${parent}|${map}`]
+    const pct = saved?.score != null ? ` ${Math.round(saved.score * 100)}%` : ''
+    if (draft?.[`${map}|${parent}`] ?? draft?.[`${parent}|${map}`]) {
+      return <Pill tone="idle" title="Matched, not applied yet">Not applied{pct}</Pill>
+    }
+    return saved?.hand
+      ? <Pill tone="ok" icon={MoveIcon} title="Placed by hand">By hand{pct}</Pill>
+      : <Pill tone="ok" icon={CheckIcon} title="Walls matched">Walls{pct}</Pill>
+  }
+  return <Pill title="Placed roughly from the Map Switch pins">Rough</Pill>
 }
 
 // C2's maps (by map_id), with the way in for new ones: Import from robot.
@@ -487,14 +542,6 @@ export function GraphEditor({ graphId = null, onClose }) {
   const addPin = useCallback((map, type, world) => {
     let placedId = null
     mutate(null, (prev) => {
-      if (type === 'home') {
-        // One Home per graph: placing another moves it, to whichever map is open.
-        const existing = prev.find((p) => p.type === 'home')
-        if (existing) {
-          placedId = existing.id
-          return prev.map((p) => (p.id === existing.id ? { ...p, x: world.x, y: world.y, map } : p))
-        }
-      }
       const pin = { ...makePin(type, world, prev), map }
       placedId = pin.id
       const spots = type === 'map_switch' ? spotsFor(pin) : NONE
@@ -503,7 +550,6 @@ export function GraphEditor({ graphId = null, onClose }) {
         : [...prev, pin]
     })
     if (placedId) setSelectedId(placedId)
-    if (type === 'home') setPlacingType(null)
   }, [mutate, spotsFor])
 
   const movePin = useCallback((id, world) => {
@@ -1302,7 +1348,7 @@ export function GraphEditor({ graphId = null, onClose }) {
             >
               <div className="panel-header">
                 <span>ADD MAPS TO {entry.name}</span>
-                <button className="btn-icon" style={{ fontSize: 11, padding: '0 8px' }} onClick={refresh} title="Re-read C2's map store">⟳</button>
+                <button className="btn-icon" style={{ fontSize: 11, padding: '3px 8px' }} onClick={refresh} title="Re-read C2's map store" aria-label="Re-read C2's map store"><RefreshIcon size={12} /></button>
               </div>
               <div style={{ padding: 10, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <MapChecklist
@@ -1477,76 +1523,91 @@ export function GraphEditor({ graphId = null, onClose }) {
               <div
                 className="panel"
                 style={{
-                  position: 'absolute', top: 10, left: 10, zIndex: 6, padding: '8px 10px', maxWidth: 'min(420px, calc(100% - 20px))',
-                  display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11, boxShadow: '0 6px 18px rgba(0,0,0,0.35)',
+                  position: 'absolute', top: 10, left: 10, zIndex: 6, width: 'min(380px, calc(100% - 20px))', borderRadius: 8,
+                  display: 'flex', flexDirection: 'column', fontSize: 12, boxShadow: '0 8px 24px rgba(0,0,0,0.35)', overflow: 'hidden',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="val-mono" style={{ color: 'var(--text-h)' }}>⧉ REFERENCE</span>
-                  <select
-                    value={combinedBase}
-                    onChange={(e) => setCombinedOn(e.target.value)}
-                    className="val-mono"
-                    style={{ fontSize: 11, background: 'var(--bg)', color: 'var(--text-h)', border: '1px solid var(--border)', borderRadius: 4, padding: '2px 4px', minWidth: 0 }}
-                  >
-                    {graphMaps.map((m) => <option key={m} value={m}>{label(m)}</option>)}
-                  </select>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '9px 12px', borderBottom: '1px solid var(--border)' }}>
+                  <span style={{ color: 'var(--accent-bright)', display: 'inline-flex' }}><LayersIcon size={15} /></span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-h)' }}>Stacked View</span>
+                  <span style={{ flex: 1 }} />
                   <RotateControl deg={rotations[combinedBase] ?? 0} onChange={(d) => setRotation(combinedBase, d)} />
                 </div>
-                <div className="val-mono" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {graphMaps.filter((m) => frames?.has(m)).map((m) => (
-                    <span key={m} style={{ display: 'flex', alignItems: 'center', gap: 6, wordBreak: 'break-all' }}>
-                      <span style={{ width: 14, height: 3, flexShrink: 0, background: m === combinedBase ? 'var(--text-h)' : colorOf(m) }} />
-                      <span style={{ minWidth: 0 }}>
-                        {label(m)}{m === combinedBase ? ' (base, black walls)' : ''}
-                        {m !== combinedBase && (() => {
-                          const src = frames.get(m)?.source
-                          const res = aligning?.results?.[m]
-                          if (aligning?.running) return <span style={{ color: '#60A5FA' }}> · matching walls…</span>
-                          if (res?.error) return <span style={{ color: '#FBBF24' }}> · couldn't match: {res.error}</span>
-                          if (res?.weak) return <span style={{ color: '#FBBF24' }}> · weak match ({Math.round(res.score * 100)}%), not used</span>
-                          if (adjust?.map === m) return <span style={{ color: '#60A5FA' }}> · placing by hand</span>
-                          if (src === 'walls') {
-                            const parent = frames.get(m).parent
-                            const saved = shownAligns[`${m}|${parent}`] ?? shownAligns[`${parent}|${m}`]
-                            const pct = saved?.score != null ? ` ${Math.round(saved.score * 100)}%` : ''
-                            if (draft?.[`${m}|${parent}`] ?? draft?.[`${parent}|${m}`]) {
-                              return <span style={{ color: '#60A5FA' }}> · walls matched{pct}, not applied</span>
-                            }
-                            return saved?.hand
-                              ? <span style={{ color: '#4ADE80' }}> · ✋ placed by hand{pct}</span>
-                              : <span style={{ color: '#4ADE80' }}> · ✓ walls matched{pct}</span>
-                          }
-                          return <span style={{ color: 'var(--text-dim)' }}> · rough, from the switch pins</span>
-                        })()}
-                      </span>
-                      {m !== combinedBase && !adjust && !aligning?.running && (
-                        <button
-                          className="btn-icon"
-                          style={{ fontSize: 10, padding: '1px 8px', marginLeft: 'auto', flexShrink: 0 }}
-                          onClick={() => startAdjust(m)}
-                          title="Move and turn this map by hand until the walls sit on top of each other"
-                        >
-                          ✋ Adjust
-                        </button>
-                      )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '10px 12px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ color: 'var(--text-dim)', width: 64 }}>Reference</span>
+                    <select
+                      value={combinedBase}
+                      onChange={(e) => setCombinedOn(e.target.value)}
+                      className="val-mono"
+                      style={{ ...fieldStyle, flex: 1, padding: '4px 8px' }}
+                    >
+                      {graphMaps.map((m) => <option key={m} value={m}>{label(m)}</option>)}
+                    </select>
+                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    {graphMaps.filter((m) => frames?.has(m)).map((m) => {
+                      const base = m === combinedBase
+                      const res = aligning?.results?.[m]
+                      return (
+                        <div key={m} style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '5px 0' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 24 }}>
+                            <span style={{ width: 14, height: 4, borderRadius: 2, flexShrink: 0, background: base ? 'var(--text-h)' : colorOf(m) }} />
+                            <span className="val-mono" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={label(m)}>
+                              {label(m)}
+                            </span>
+                            {base ? <Pill title="The other maps are laid onto this one">Reference</Pill> : <MatchPill
+                              running={aligning?.running}
+                              res={res}
+                              placing={adjust?.map === m}
+                              frame={frames.get(m)}
+                              aligns={shownAligns}
+                              draft={draft}
+                              map={m}
+                            />}
+                            {!base && !adjust && !aligning?.running && (
+                              <Btn small icon={MoveIcon} onClick={() => startAdjust(m)} title="Move and turn this map by hand until the walls sit on top of each other">
+                                Adjust
+                              </Btn>
+                            )}
+                          </div>
+                          {!base && !aligning?.running && res?.error && (
+                            <span style={{ paddingLeft: 22, fontSize: 11, color: 'var(--warning)' }}>Couldn't match: {res.error}</span>
+                          )}
+                          {!base && !aligning?.running && res?.weak && (
+                            <span style={{ paddingLeft: 22, fontSize: 11, color: 'var(--text-dim)' }}>Too weak to use: place it by hand with Adjust.</span>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                  <span style={{ fontSize: 11.5, color: 'var(--text-dim)', lineHeight: 1.45 }}>
+                    C2 lines the maps up by matching their walls. Walls should sit on top of each other.
+                  </span>
+                  {combinedMismatch > 0.2 && [...(frames?.values() ?? [])].some((f) => f.source === 'pins') && (
+                    <span style={{ display: 'flex', gap: 6, fontSize: 11.5, color: 'var(--warning)' }}>
+                      <WarnIcon size={13} />Switches disagree by up to {combinedMismatch.toFixed(2)} m.
                     </span>
-                  ))}
+                  )}
+                  {notJoined.length > 0 && (
+                    <span style={{ display: 'flex', gap: 6, fontSize: 11.5, color: 'var(--warning)', wordBreak: 'break-all' }}>
+                      <WarnIcon size={13} style={{ flexShrink: 0 }} />
+                      <span>Not joined yet: {notJoined.join(', ')}. Link a Map Switch pair to it, at a spot both maps share, to show it here.</span>
+                    </span>
+                  )}
                 </div>
-                <span style={{ color: 'var(--text-dim)', lineHeight: 1.4 }}>
-                  C2 lines the maps up by matching their walls. Walls should sit on top of each other.
-                </span>
 
                 {toApply && !adjust && !stitch && !aligning?.running && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 4, border: '1px solid #60A5FA' }}>
-                    <span style={{ color: 'var(--text-h)', lineHeight: 1.4 }}>
+                  <StackSection icon={CheckIcon} title={draft ? 'Apply the new match' : 'Apply the match to every switch'}>
+                    <span style={{ color: 'var(--text)', lineHeight: 1.45 }}>
                       {draft ? 'This match is not saved yet. ' : 'Not every Map Switch uses this match yet. '}
                       Check that the walls sit on top of each other, then apply it.
                     </span>
                     {matchedPairs.map(([a, b]) => {
                       const off = offText(a, b, shownAligns)
                       return (
-                        <span key={a.id} style={{ display: 'flex', gap: 6, color: off ? '#FBBF24' : 'var(--text-dim)' }}>
+                        <span key={a.id} style={{ display: 'flex', gap: 6, fontSize: 11.5, color: off ? 'var(--warning)' : 'var(--text-dim)' }}>
                           {a.match === 'lead' && <LockIcon size={12} />}
                           <span>
                             {a.name} and {b.name}: {off ?? 'agree with the match'}
@@ -1555,104 +1616,77 @@ export function GraphEditor({ graphId = null, onClose }) {
                         </span>
                       )
                     })}
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button
-                        className="btn-icon"
-                        style={{ fontSize: 11, padding: '4px 10px', borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }}
-                        onClick={applyDraft}
-                        title="Save the match. The second switch of each pair moves to its matched spot and follows the first"
-                      >
+                    <StackFooter>
+                      {draft && <Btn small onClick={() => setDraft(null)}>Discard</Btn>}
+                      <span style={{ flex: 1 }} />
+                      <Btn small primary onClick={applyDraft} title="Save the match. The second switch of each pair moves to its matched spot and follows the first">
                         {applyMoves ? `Apply and move ${applyMoves} pin${applyMoves === 1 ? '' : 's'}` : 'Apply'}
-                      </button>
-                      {draft && (
-                        <button className="btn-icon" style={{ fontSize: 11, padding: '4px 10px' }} onClick={() => setDraft(null)}>Discard</button>
-                      )}
-                    </div>
-                  </div>
+                      </Btn>
+                    </StackFooter>
+                  </StackSection>
                 )}
 
                 {adjust && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 4, border: '1px solid #60A5FA' }}>
-                    <span style={{ color: 'var(--text-h)', lineHeight: 1.4 }}>
-                      ✋ Placing <b>{label(adjust.map)}</b>: use the sliders, or drag the map (Shift+drag turns it).
-                    </span>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <label style={{ display: 'grid', gridTemplateColumns: '78px 1fr 52px', alignItems: 'center', gap: 6 }}>
-                        <span style={{ color: 'var(--text-dim)' }}>Turn</span>
+                  <StackSection icon={MoveIcon} title={<>Placing <span className="val-mono">{label(adjust.map)}</span></>}>
+                    <span style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>Drag the map, Shift+drag to turn it, or use the sliders.</span>
+                    {[
+                      { key: 'turnDeg', name: 'Turn', min: -20, max: 20, step: 0.1, text: (v) => `${(v > 0 ? '+' : '') + v.toFixed(1)}°` },
+                      { key: 'right', name: 'Left / right', min: -3, max: 3, step: 0.01, text: (v) => `${(v > 0 ? '+' : '') + v.toFixed(2)} m` },
+                      { key: 'up', name: 'Down / up', min: -3, max: 3, step: 0.01, text: (v) => `${(v > 0 ? '+' : '') + v.toFixed(2)} m` },
+                    ].map((s) => (
+                      <label key={s.key} style={{ display: 'grid', gridTemplateColumns: '82px 1fr 58px', alignItems: 'center', gap: 8 }}>
+                        <span style={{ color: 'var(--text-dim)' }}>{s.name}</span>
                         <input
-                          type="range" min={-20} max={20} step={0.1} value={adjust.turnDeg}
-                          onChange={(e) => { const v = Number(e.target.value); setAdjust((a) => a && withSliders(a, { turnDeg: v })) }}
+                          type="range" min={s.min} max={s.max} step={s.step} value={adjust[s.key]}
+                          onChange={(e) => { const v = Number(e.target.value); setAdjust((a) => a && withSliders(a, { [s.key]: v })) }}
                         />
-                        <span className="val-mono" style={{ textAlign: 'right', color: 'var(--text-h)' }}>{(adjust.turnDeg > 0 ? '+' : '') + adjust.turnDeg.toFixed(1)}°</span>
+                        <span className="val-mono" style={{ textAlign: 'right' }}>{s.text(adjust[s.key])}</span>
                       </label>
-                      <label style={{ display: 'grid', gridTemplateColumns: '78px 1fr 52px', alignItems: 'center', gap: 6 }}>
-                        <span style={{ color: 'var(--text-dim)' }}>Left ↔ Right</span>
-                        <input
-                          type="range" min={-3} max={3} step={0.01} value={adjust.right}
-                          onChange={(e) => { const v = Number(e.target.value); setAdjust((a) => a && withSliders(a, { right: v })) }}
-                        />
-                        <span className="val-mono" style={{ textAlign: 'right', color: 'var(--text-h)' }}>{(adjust.right > 0 ? '+' : '') + adjust.right.toFixed(2)} m</span>
-                      </label>
-                      <label style={{ display: 'grid', gridTemplateColumns: '78px 1fr 52px', alignItems: 'center', gap: 6 }}>
-                        <span style={{ color: 'var(--text-dim)' }}>Down ↕ Up</span>
-                        <input
-                          type="range" min={-3} max={3} step={0.01} value={adjust.up}
-                          onChange={(e) => { const v = Number(e.target.value); setAdjust((a) => a && withSliders(a, { up: v })) }}
-                        />
-                        <span className="val-mono" style={{ textAlign: 'right', color: 'var(--text-h)' }}>{(adjust.up > 0 ? '+' : '') + adjust.up.toFixed(2)} m</span>
-                      </label>
-                    </div>
-                    <button
-                      className="btn-icon"
-                      style={{ fontSize: 11, padding: '2px 8px', alignSelf: 'flex-start' }}
-                      onClick={() => setAdjust((a) => a && { ...a, rel: a.start, base: a.start, ...SLIDERS_ZERO, score: null, matched: false })}
-                      title="Back to where it was when you pressed Adjust"
-                    >
-                      ↺ Reset
-                    </button>
+                    ))}
                     {adjust.score != null && (
-                      <span style={{ color: adjust.score >= 0.25 ? '#4ADE80' : '#FBBF24' }}>
-                        {adjust.score > 0 ? `Walls matching: ${Math.round(adjust.score * 100)}%` : "Couldn't match from here."}
-                      </span>
+                      adjust.score > 0
+                        ? <span><Pill tone={adjust.score >= 0.25 ? 'ok' : 'warn'}>Walls matching {Math.round(adjust.score * 100)}%</Pill></span>
+                        : <span style={{ color: 'var(--warning)' }}>Couldn't match from here: move it closer and try again.</span>
                     )}
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button className="btn-icon" style={{ fontSize: 11, padding: '4px 10px' }} onClick={matchFromHere} title="Let C2 fine-tune from where you have put it">
-                        ⟳ Match walls from here
-                      </button>
-                      <button className="btn-icon" style={{ fontSize: 11, padding: '4px 10px' }} onClick={() => setAdjust(null)}>Cancel</button>
-                      <button className="btn-icon" style={{ fontSize: 11, padding: '4px 10px', borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }} onClick={saveAdjust}>
-                        {adjustMoves ? `Save and move ${adjustMoves} pin${adjustMoves === 1 ? '' : 's'}` : 'Save'}
-                      </button>
+                      <Btn small icon={RefreshIcon} onClick={matchFromHere} title="Let C2 fine-tune from where you have put it">Match walls from here</Btn>
+                      <Btn
+                        small
+                        icon={RotateLeftIcon}
+                        onClick={() => setAdjust((a) => a && { ...a, rel: a.start, base: a.start, ...SLIDERS_ZERO, score: null, matched: false })}
+                        title="Back to where it was when you pressed Adjust"
+                      >
+                        Reset
+                      </Btn>
                     </div>
-                  </div>
+                    <StackFooter>
+                      <Btn small onClick={() => setAdjust(null)}>Cancel</Btn>
+                      <span style={{ flex: 1 }} />
+                      <Btn small primary onClick={saveAdjust}>
+                        {adjustMoves ? `Save and move ${adjustMoves} pin${adjustMoves === 1 ? '' : 's'}` : 'Save'}
+                      </Btn>
+                    </StackFooter>
+                  </StackSection>
                 )}
-                {frames && frames.size > 1 && !adjust && !stitch && (
-                  <button
-                    className="btn-icon"
-                    style={{ fontSize: 11, padding: '4px 10px', alignSelf: 'flex-start' }}
-                    disabled={aligning?.running}
-                    onClick={openStitch}
-                    title="Stitch the lined-up maps into one map and save it to C2's map store"
-                  >
-                    💾 Save as one map
-                  </button>
-                )}
+
                 {stitch && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 8, borderRadius: 4, border: '1px solid var(--accent-bright)' }}>
-                    <span style={{ color: 'var(--text-h)' }}>💾 Save the {frames?.size ?? 0} lined-up maps as one map</span>
-                    <input
-                      value={stitch.name}
-                      onChange={(e) => setStitch((st) => ({ ...st, name: e.target.value.replace(/[^A-Za-z0-9_]/g, ''), phase: 'edit', message: '' }))}
-                      className="val-mono"
-                      placeholder="map_name"
-                      style={{ fontSize: 12, padding: '4px 6px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text-h)' }}
-                    />
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      Detail
+                  <StackSection icon={SaveIcon} title={`Save the ${frames?.size ?? 0} lined-up maps as one map`}>
+                    <label style={{ display: 'grid', gridTemplateColumns: '64px 1fr', alignItems: 'center', gap: 8 }}>
+                      <span style={{ color: 'var(--text-dim)' }}>Name</span>
+                      <input
+                        value={stitch.name}
+                        onChange={(e) => setStitch((st) => ({ ...st, name: e.target.value.replace(/[^A-Za-z0-9_]/g, ''), phase: 'edit', message: '' }))}
+                        className="val-mono"
+                        placeholder="map_name"
+                        style={fieldStyle}
+                      />
+                    </label>
+                    <label style={{ display: 'grid', gridTemplateColumns: '64px 1fr', alignItems: 'center', gap: 8 }}>
+                      <span style={{ color: 'var(--text-dim)' }}>Detail</span>
                       <select
                         value={stitch.res}
                         onChange={(e) => setStitch((st) => ({ ...st, res: Number(e.target.value), phase: 'edit', message: '' }))}
-                        style={{ fontSize: 11, background: 'var(--bg)', color: 'var(--text-h)', border: '1px solid var(--border)', borderRadius: 4 }}
+                        style={{ ...fieldStyle, padding: '4px 8px' }}
                       >
                         {[...new Set([byId.get(combinedBase)?.resolution, 0.05, 0.1].filter(Boolean))].map((r) => (
                           <option key={r} value={r}>{(r * 100).toFixed(0)} cm per pixel{r === byId.get(combinedBase)?.resolution ? ' (same as the maps)' : r === 0.05 ? ' (Nav2 usual, lighter)' : ' (lightest)'}</option>
@@ -1660,53 +1694,46 @@ export function GraphEditor({ graphId = null, onClose }) {
                       </select>
                     </label>
                     {stitchPreview && (
-                      <span style={{ color: stitchPreview.width * stitchPreview.height > MAX_STITCH_PIXELS ? '#F87171' : 'var(--text-dim)' }}>
+                      <span style={{ color: stitchPreview.width * stitchPreview.height > MAX_STITCH_PIXELS ? 'var(--danger)' : 'var(--text-dim)' }}>
                         {stitchPreview.width}×{stitchPreview.height} px, about {Math.round(stitchPreview.width * stitch.res)} × {Math.round(stitchPreview.height * stitch.res)} m
-                        {stitchPreview.width * stitchPreview.height > MAX_STITCH_PIXELS && ' — too big at this detail, pick a lighter one'}
+                        {stitchPreview.width * stitchPreview.height > MAX_STITCH_PIXELS && ': too big at this detail, pick a lighter one'}
                       </span>
                     )}
-                    {notJoined.length > 0 && <span style={{ color: '#FBBF24' }}>Left out (not lined up): {notJoined.join(', ')}</span>}
-                    {stitchTaken && stitch.phase !== 'done' && <span style={{ color: '#FBBF24' }}>A map named {stitch.name} exists: saving adds another with a new id.</span>}
+                    <span style={{ color: 'var(--text-dim)', lineHeight: 1.45 }}>
+                      A new map in the reference map's frame. The maps you have are kept as they are.
+                    </span>
+                    {notJoined.length > 0 && <span style={{ color: 'var(--warning)' }}>Left out (not lined up): {notJoined.join(', ')}</span>}
+                    {stitchTaken && stitch.phase !== 'done' && <span style={{ color: 'var(--warning)' }}>A map named {stitch.name} exists: saving adds another with a new id.</span>}
                     {stitch.message && (
-                      <span style={{ color: stitch.phase === 'done' ? '#4ADE80' : stitch.phase === 'saving' ? '#60A5FA' : '#F87171' }}>{stitch.message}</span>
+                      <span style={{ color: stitch.phase === 'done' ? 'var(--success)' : stitch.phase === 'saving' ? 'var(--busy)' : 'var(--danger)' }}>{stitch.message}</span>
                     )}
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <button className="btn-icon" style={{ fontSize: 11, padding: '4px 10px' }} onClick={() => setStitch(null)}>
-                        {stitch.phase === 'done' ? 'Close' : 'Cancel'}
-                      </button>
+                    <StackFooter>
+                      <Btn small onClick={() => setStitch(null)}>{stitch.phase === 'done' ? 'Close' : 'Cancel'}</Btn>
+                      <span style={{ flex: 1 }} />
                       {stitch.phase !== 'done' && (
-                        <button
-                          className="btn-icon"
-                          style={{ fontSize: 11, padding: '4px 10px', borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }}
+                        <Btn
+                          small
+                          primary
+                          icon={SaveIcon}
                           disabled={!stitch.name || stitch.phase === 'saving' || !stitchPreview || stitchPreview.width * stitchPreview.height > MAX_STITCH_PIXELS}
                           onClick={saveStitch}
                         >
-                          {stitch.phase === 'saving' ? 'Saving…' : 'Save'}
-                        </button>
+                          {stitch.phase === 'saving' ? 'Saving…' : 'Save map'}
+                        </Btn>
                       )}
-                    </div>
+                    </StackFooter>
+                  </StackSection>
+                )}
+
+                {frames && frames.size > 1 && !adjust && !stitch && (
+                  <div style={{ display: 'flex', gap: 8, padding: '10px 12px', borderTop: '1px solid var(--border)' }}>
+                    <Btn small icon={RefreshIcon} disabled={aligning?.running} onClick={lineUpByWalls} title="Match the walls again, e.g. after moving a Map Switch" style={{ flex: 1 }}>
+                      {aligning?.running ? 'Matching walls…' : 'Match walls again'}
+                    </Btn>
+                    <Btn small icon={SaveIcon} disabled={aligning?.running} onClick={openStitch} title="Stitch the lined-up maps into one map and save it to C2's map store" style={{ flex: 1 }}>
+                      Save as one map
+                    </Btn>
                   </div>
-                )}
-                {frames && frames.size > 1 && !adjust && (
-                  <button
-                    className="btn-icon"
-                    style={{ fontSize: 11, padding: '4px 10px', alignSelf: 'flex-start' }}
-                    disabled={aligning?.running}
-                    onClick={lineUpByWalls}
-                    title="Match the walls again, e.g. after moving a Map Switch"
-                  >
-                    {aligning?.running ? 'Matching walls…' : '⟳ Match walls again'}
-                  </button>
-                )}
-                {combinedMismatch > 0.2 && [...(frames?.values() ?? [])].some((f) => f.source === 'pins') && (
-                  <span style={{ color: '#FBBF24' }}>
-                    ⚠ Switches disagree by up to {combinedMismatch.toFixed(2)} m.
-                  </span>
-                )}
-                {notJoined.length > 0 && (
-                  <span style={{ color: '#FBBF24', wordBreak: 'break-all' }}>
-                    Not joined yet: {notJoined.join(', ')}. Link a Map Switch pair to it, at a spot both maps share, to show it here.
-                  </span>
                 )}
               </div>
               <div style={{ position: 'absolute', right: 10, bottom: 10, zIndex: 4 }}>
@@ -1833,7 +1860,6 @@ export function GraphEditor({ graphId = null, onClose }) {
                 name={displayName(popPin, pins)}
                 step={routeOrder(ownPins).findIndex((p) => p.id === popPin.id) + 1}
                 editable={editable}
-                homeTaken={ownPins.some((p) => p.type === 'home')}
                 partner={partners.get(popPin.id) ?? null}
                 turnInfo={turnInfoFor(popPin)}
                 onLineUp={lineUpWith}

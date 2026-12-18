@@ -4,6 +4,9 @@ import { Clock } from './components/shell/Clock'
 import { MapsAndGraphsPage } from './components/maps/MapsAndGraphsPage'
 import { PAGES, Rail } from './components/shell/Rail'
 import { SettingsPage } from './components/settings/SettingsPage'
+import { FleetPage } from './components/fleet/FleetPage'
+import { LogsPage } from './components/logs/LogsPage'
+import { MissionsPage } from './components/missions/MissionsPage'
 import { useFleet } from './services/fleet'
 import { confirmLeave } from './lib/leaveGuard'
 
@@ -48,7 +51,10 @@ export default function App() {
         <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', padding: 8 }}>
           {page === 'dashboard' && <Dashboard robots={robots} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
           {page === 'maps' && <MapsAndGraphsPage tab={mapsTab} onTab={setMapsTab} homeTick={homeTick} />}
-          {page === 'settings' && <SettingsPage robots={robots} theme={theme} onTheme={setTheme} />}
+          {page === 'missions' && <MissionsPage />}
+          {page === 'fleet' && <FleetPage robots={robots} />}
+          {page === 'logs' && <LogsPage robots={robots} />}
+          {page === 'settings' && <SettingsPage theme={theme} onTheme={setTheme} />}
         </main>
       </div>
     </div>

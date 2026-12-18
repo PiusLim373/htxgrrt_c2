@@ -26,16 +26,23 @@ class RobotRegistry:
         self._lock = threading.Lock()
         self._robots = {}
         self._pending = {}   # ip -> caller
-        self._status_cb = None
-        self._connection_cb = None
+        self._status_cbs = []
+        self._connection_cbs = []
 
     def set_expected_hash(self, fn):
         self._expected_hash = fn
 
     def set_listeners(self, status=None, connection=None):
-        """status(robot_id, status, now) and connection(robot_id, state), called after each update."""
-        self._status_cb = status
-        self._connection_cb = connection
+        """status(robot_id, status, now) and connection(robot_id, state), called after each update.
+        Replaces the listeners; add_listeners adds more."""
+        self._status_cbs = [status] if status else []
+        self._connection_cbs = [connection] if connection else []
+
+    def add_listeners(self, status=None, connection=None):
+        if status:
+            self._status_cbs.append(status)
+        if connection:
+            self._connection_cbs.append(connection)
 
     # -- fleet ---------------------------------------------------------------
 
@@ -131,16 +138,18 @@ class RobotRegistry:
             if e is not None:
                 e['status'] = status
                 e['status_at'] = now
-        if e is not None and self._status_cb:
-            self._status_cb(robot_id, status, now)
+        if e is not None:
+            for cb in self._status_cbs:
+                cb(robot_id, status, now)
 
     def on_connection(self, robot_id, state):
         with self._lock:
             e = self._robots.get(robot_id)
             if e is not None:
                 e['connection'] = state
-        if e is not None and self._connection_cb:
-            self._connection_cb(robot_id, state)
+        if e is not None:
+            for cb in self._connection_cbs:
+                cb(robot_id, state)
 
     def get(self, robot_id, now):
         expected = self._hash()

@@ -1,6 +1,8 @@
 """c2_fleet entry point: uvicorn c2_fleet.main:app"""
 
+import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -11,6 +13,7 @@ from pymongo import MongoClient
 from c2_fleet.active import ActiveGraph
 from c2_fleet.api import router
 from c2_fleet.config import Settings
+from c2_fleet.event_log import EventLog, StatusWatcher
 from c2_fleet.gateway.mqtt import MqttGateway
 from c2_fleet.graph_source import GraphSource
 from c2_fleet.registry import RobotRegistry
@@ -18,13 +21,32 @@ from c2_fleet.runs import RunExecutor
 
 log = logging.getLogger('c2_fleet')
 
+WATCH_PERIOD_SEC = 1.0
 
-def create_app(settings, registry=None, gateway=None, active_graph=None, executor=None):
+
+async def watch_loop(registry, watcher):
+    """Online / offline and map sync changes, from the registry once a second."""
+    while True:
+        try:
+            watcher.tick(registry.snapshot(time.time()), time.time())
+        except Exception:  # noqa: BLE001  a bad tick must not stop the next
+            log.exception('log watch failed')
+        await asyncio.sleep(WATCH_PERIOD_SEC)
+
+
+def create_app(settings, registry=None, gateway=None, active_graph=None, executor=None,
+               event_log=None, map_label=None):
     client = MongoClient(settings.mongo_url, serverSelectionTimeoutMS=2000)
     if registry is None:
         registry = RobotRegistry(stale_sec=settings.stale_sec)
     if executor is not None:
         registry.set_listeners(status=executor.on_status, connection=executor.on_connection)
+    watcher = None
+    if event_log is not None:
+        watcher = StatusWatcher(event_log, map_label=map_label, stale_sec=settings.stale_sec)
+        registry.add_listeners(status=watcher.on_status, connection=watcher.on_connection)
+        if executor is not None:
+            executor.event_log = event_log
 
     def mongo_ok():
         try:
@@ -44,11 +66,22 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
                 await executor.load()
             except Exception as exc:  # noqa: BLE001  start without the saved runs
                 log.warning('runs not loaded from Mongo: %s', exc)
+        watching = None
+        if event_log is not None:
+            try:
+                await asyncio.to_thread(event_log.start)
+            except Exception as exc:  # noqa: BLE001  log entries are written one by one then
+                log.warning('event log not set up in Mongo: %s', exc)
+            watching = asyncio.create_task(watch_loop(registry, watcher))
         if gateway:
             gateway.start()
         yield
         if gateway:
             gateway.stop()
+        if watching:
+            watching.cancel()
+        if event_log is not None:
+            event_log.stop()
         client.close()
 
     app = FastAPI(title='c2_fleet', lifespan=lifespan)
@@ -58,6 +91,8 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
     app.state.gateway = gateway
     app.state.active_graph = active_graph
     app.state.executor = executor
+    app.state.event_log = event_log
+    app.state.watcher = watcher
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(_request: Request, exc: RequestValidationError):
@@ -82,10 +117,11 @@ def production_app(settings):
 
     registry = RobotRegistry(db['robots'], stale_sec=settings.stale_sec, expected_hash=expected_hash)
     gateway = MqttGateway(settings.mqtt_host, settings.mqtt_port, registry)
-    executor = RunExecutor(registry, gateway, GraphSource(db, settings.maps_dir),
-                           collection=db['runs'])
+    graphs = GraphSource(db, settings.maps_dir)
+    executor = RunExecutor(registry, gateway, graphs, collection=db['runs'])
     return create_app(settings, registry=registry, gateway=gateway, active_graph=active.current,
-                      executor=executor)
+                      executor=executor, event_log=EventLog(db['logs'], db['settings']),
+                      map_label=graphs.map_label)
 
 
 app = production_app(Settings.from_env())

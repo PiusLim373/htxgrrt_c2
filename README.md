@@ -58,3 +58,26 @@ Map Switch pairs, link them, and Save. Activate the graph (⋯ menu) to send it 
 **4. Send a goal.** Dashboard: click a Point of Interest or Home, pick the robot, then Go to or Go through links.
 
 ![Send a goal](docs/04_send_goal.png)
+
+## Mock robots (testing)
+
+Fake robots that speak C2's robot interface (handshake, MQTT status and commands) with simple
+motion, no ROS. Each runs in its own container with its own IP and serves a fault page (pause,
+fall, fail goal, localization lost, map switch fails, network lost, stack restart, battery, 5x
+speed) on `http://<ip>:3001`, which is also C2's Robot UI link for it.
+
+```bash
+docker buildx build --builder default -f devops/c2_mock.Dockerfile \
+    -t ghcr.io/piuslim373/c2_mock_image:0.1.0 --load src/c2_mock   # once
+
+devops/spawn_mocks.sh up 3 --register   # mock_01..03 at 172.30.0.11..13, added to the fleet
+devops/spawn_mocks.sh logs 1            # follow mock_01
+devops/spawn_mocks.sh down --unregister # remove them and delete mock_* from C2
+```
+
+C2 must run on the same PC. If the mocks cannot reach it, the script prints the firewall rule to
+add (`sudo ufw allow from 172.30.0.0/24 to any port 1883,3010 proto tcp`). A mock boots paused
+and unlocalized, like a real robot: relocalize and unpause it from the Dashboard. The Dashboard's
+lidar scan and "Go to" route line come from rosbridge, so mocks show neither.
+
+Tests: `docker run --rm -v $PWD/src/c2_mock:/src -w /src ghcr.io/piuslim373/c2_mock_image:0.1.0 python -m pytest -q -p no:cacheprovider`

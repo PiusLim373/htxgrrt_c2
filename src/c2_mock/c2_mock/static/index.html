@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock robot</title>
+<style>
+  :root { --bg:#16191f; --panel:#1f242c; --line:#323a46; --text:#e3e6ea; --dim:#8b95a3;
+          --accent:#5b9cf5; --ok:#4cc38a; --bad:#ef6b6b; --warn:#e8b04b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:baseline; gap:16px; padding:14px 20px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; }
+  .dim { color:var(--dim); }
+  .mono { font-family:ui-monospace, monospace; }
+  main { display:grid; grid-template-columns: 340px 1fr; gap:16px; padding:16px 20px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-bottom:16px; }
+  h2 { margin:0 0 10px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); }
+  dl { display:grid; grid-template-columns: 130px 1fr; gap:4px 10px; margin:0; }
+  dt { color:var(--dim); } dd { margin:0; overflow-wrap:anywhere; }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:8px; }
+  .row .label { width:110px; color:var(--dim); }
+  button { background:#2a313b; color:var(--text); border:1px solid var(--line); border-radius:6px;
+           padding:6px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#2a313b; }
+  .badge.ok { background:rgba(76,195,138,.2); color:var(--ok); }
+  .badge.bad { background:rgba(239,107,107,.2); color:var(--bad); }
+  .badge.warn { background:rgba(232,176,75,.2); color:var(--warn); }
+  #msg { min-height:20px; margin-top:4px; }
+  #msg.bad { color:var(--bad); } #msg.ok { color:var(--ok); }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:4px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--dim); font-weight:normal; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="rid">Mock robot</h1>
+  <span id="c2link" class="badge">-</span>
+  <span class="dim mono" id="c2addr"></span>
+  <span class="dim" id="err"></span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Status</h2>
+      <dl id="status"></dl>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Controls</h2>
+      <div class="row"><span class="label">Connection</span>
+        <button data-act="network_lost">Network lost</button>
+        <button data-act="recover">Recover</button>
+        <button data-act="stack_restart">Stack restart</button>
+      </div>
+      <div class="row"><span class="label">Locomotion</span>
+        <button id="pauseBtn">Pause</button>
+        <button id="fallBtn">Fall</button>
+      </div>
+      <div class="row"><span class="label">Navigation</span>
+        <button data-act="fail_goal">Fail goal</button>
+        <button data-act="lose_localization">Localization lost</button>
+        <button data-flag="fail_next_switch">Next map switch fails</button>
+        <button data-flag="relocalize_fails">Relocalize fails</button>
+        <button data-flag="stuck">Stuck</button>
+      </div>
+      <div class="row"><span class="label">Battery</span>
+        <button data-flag="battery_drain">Drain</button>
+        <button data-act="battery_full">Full</button>
+        <button data-act="battery_set" data-body='{"pct":15}'>Set 15 %</button>
+      </div>
+      <div class="row"><span class="label">Time</span>
+        <button data-scale="1">1x</button>
+        <button data-scale="5">5x</button>
+      </div>
+      <div id="msg"></div>
+    </section>
+    <section>
+      <h2>Commands from C2</h2>
+      <table><thead><tr><th>Time</th><th>Command</th><th>Result</th></tr></thead>
+        <tbody id="log"></tbody></table>
+    </section>
+  </div>
+</main>
+<script>
+let last = null
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+}
+
+function yawOf(q) {
+  return Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+}
+
+async function act(action, body = {}) {
+  const msg = document.getElementById('msg')
+  try {
+    const r = await fetch(`/api/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const data = await r.json()
+    msg.textContent = data.message
+    msg.className = data.ok ? 'ok' : 'bad'
+  } catch (e) {
+    msg.textContent = `request failed: ${e}`
+    msg.className = 'bad'
+  }
+  refresh()
+}
+
+function render({ robot: s, link }) {
+  last = s
+  document.getElementById('rid').textContent = s.robot_info.robot_id
+  document.title = `${s.robot_info.robot_id} (mock)`
+  const c2 = document.getElementById('c2link')
+  const linkText = link.handshake !== 'ok' ? 'handshake pending' : `MQTT ${link.mqtt}`
+  c2.textContent = linkText
+  c2.className = 'badge ' + (link.mqtt === 'connected' ? 'ok' : link.mqtt === 'network lost' ? 'bad' : 'warn')
+  document.getElementById('c2addr').textContent = `C2 ${link.c2 || ''}`
+  document.getElementById('err').textContent = link.last_error || ''
+
+  const p = s.pose.position
+  const idx = s.navplan_waypoint_index
+  const rows = [
+    ['Navigation', s.navigation_state],
+    ['Localization', s.localization_status],
+    ['Map', s.current_map_id || '-'],
+    ['Pose', `x ${p.x.toFixed(2)}  y ${p.y.toFixed(2)}  yaw ${yawOf(s.pose.orientation).toFixed(2)}`],
+    ['Paused', s.is_paused ? 'yes' : 'no'],
+    ['Walking', s.walking_enabled ? `yes (${s.robot_mode})` : `no (${s.robot_mode})`],
+    ['Battery', `${s.battery_percentage} %`],
+    ['Navplan', s.current_navplan_id ? `${s.current_navplan_id} ${s.current_navplan_status}` : '-'],
+    ['Waypoint', idx >= 0 ? `${idx + 1} of ${s.navplan_waypoint_count}` : '-'],
+    ['C2 status', s.c2_status],
+    ['Maps hash', s.graph_maps_hash ? s.graph_maps_hash.slice(0, 12) : '-'],
+    ['Time scale', `${s.time_scale}x`],
+  ]
+  document.getElementById('status').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${esc(v)}</dd>`).join('')
+
+  document.getElementById('pauseBtn').textContent = s.is_paused ? 'Unpause' : 'Pause'
+  document.getElementById('fallBtn').textContent = s.walking_enabled ? 'Fall' : 'Stand up'
+  document.querySelectorAll('[data-flag]').forEach((b) => b.classList.toggle('on', !!s.flags[b.dataset.flag]))
+  document.querySelectorAll('[data-scale]').forEach((b) => b.classList.toggle('on', Number(b.dataset.scale) === s.time_scale))
+
+  document.getElementById('log').innerHTML = link.log.slice().reverse().map((e) =>
+    `<tr><td class="mono">${esc(e.at.slice(11, 19))}</td><td>${esc(e.kind)}</td>` +
+    `<td><span class="badge ${e.ok ? 'ok' : 'bad'}">${e.ok ? 'ok' : 'refused'}</span> ${esc(e.message)}</td></tr>`).join('')
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/state')
+    render(await r.json())
+  } catch (e) {
+    document.getElementById('c2link').textContent = 'mock not reachable'
+    document.getElementById('c2link').className = 'badge bad'
+  }
+}
+
+document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () =>
+  act(b.dataset.act, b.dataset.body ? JSON.parse(b.dataset.body) : {})))
+document.querySelectorAll('[data-flag]').forEach((b) => b.addEventListener('click', () =>
+  act('flag', { name: b.dataset.flag, on: !(last && last.flags[b.dataset.flag]) })))
+document.querySelectorAll('[data-scale]').forEach((b) => b.addEventListener('click', () =>
+  act('time_scale', { scale: Number(b.dataset.scale) })))
+document.getElementById('pauseBtn').addEventListener('click', () => act('pause', { paused: !(last && last.is_paused) }))
+document.getElementById('fallBtn').addEventListener('click', () => act(last && !last.walking_enabled ? 'stand_up' : 'fall'))
+
+refresh()
+setInterval(refresh, 500)
+</script>
+</body>
+</html>

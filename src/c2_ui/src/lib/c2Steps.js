@@ -39,22 +39,25 @@ function walkingCheck(walking, mode) {
 }
 
 // The selected robot's ready checks, in the order the panel shows them. ok as above.
-export function readyChecks({ statusLive, walking, mode, loc, paused }) {
+export function readyChecks({ statusLive, walking, mode, loc, paused, navState }) {
   const w = walkingCheck(walking, mode)
+  const station = navState === 'station'
   return [
     { key: 'connected', ok: statusLive, text: statusLive ? 'Connected' : 'No status from the robot' },
     { key: 'walking', ok: statusLive && w.ok, text: statusLive ? w.text : 'Walking mode unknown' },
     { key: 'localized', ok: statusLive ? loc.ok : false, text: statusLive ? loc.text : 'Localization unknown' },
     { key: 'unpaused', ok: statusLive && !paused, text: paused ? 'Paused: unpause it to send a route' : 'Not paused' },
+    { key: 'released', ok: statusLive && !station, text: station ? 'At a station: release it first' : 'Not at a station' },
   ]
 }
 
 export const WORKING_OUT = 'Working out the route…'
 
 // Why a Go to / Go through links button is off, or null. preview: usePlanPreview's state.
-export function sendBlocker({ navBlock, checks, running, preview, mode }) {
+// A running route does not block: c2_fleet cancels it and sends the new one.
+export function sendBlocker({ navBlock, checks, switching, preview, mode }) {
   if (navBlock) return navBlock
-  if (running) return 'A route is running: cancel it first'
+  if (switching) return 'Switching maps: send once the robot is on the next map'
   const failed = checks.find((c) => c.ok !== true)
   if (failed) return failed.text
   if (preview.destReason) return preview.destReason

@@ -62,6 +62,7 @@
       </div>
       <div class="row"><span class="label">Navigation</span>
         <button data-act="fail_goal">Fail goal</button>
+        <button id="releaseBtn" data-act="station_release">Release station</button>
         <button data-act="lose_localization">Localization lost</button>
         <button data-flag="fail_next_switch">Next map switch fails</button>
         <button data-flag="relocalize_fails">Relocalize fails</button>
@@ -141,6 +142,8 @@ function render({ robot: s, link }) {
 
   document.getElementById('pauseBtn').textContent = s.is_paused ? 'Unpause' : 'Pause'
   document.getElementById('fallBtn').textContent = s.walking_enabled ? 'Fall' : 'Stand up'
+  // As the robot UI: release works paused or not, while the station hold is set
+  document.getElementById('releaseBtn').disabled = !s.at_station
   document.querySelectorAll('[data-flag]').forEach((b) => b.classList.toggle('on', !!s.flags[b.dataset.flag]))
   document.querySelectorAll('[data-scale]').forEach((b) => b.classList.toggle('on', Number(b.dataset.scale) === s.time_scale))
 

@@ -63,6 +63,12 @@ test('auto match round-trips; another word is refused', async () => {
   assert.equal((await put('g_a', { name: 'a', maps: [A, B], pins: pair('yes') })).status, 400)
 })
 
+test('charger and staging pins save', async () => {
+  const pins = [pin('pin_1', A, { type: 'charger' }), pin('pin_2', A, { type: 'staging' })]
+  assert.equal((await put('g_a', { name: 'a', maps: [A], pins })).status, 200)
+  assert.equal((await put('g_a', { name: 'a', maps: [A], pins: [pin('pin_1', A, { type: 'dock' })] })).status, 400)
+})
+
 test('pin on a map outside the graph is refused', async () => {
   const res = await put('g_a', { name: 'a', maps: [A], pins: [pin('pin_1', B)] })
   assert.equal(res.status, 400)

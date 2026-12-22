@@ -3,20 +3,57 @@ import { applyFrame } from './c2Graph'
 
 const LINK_COLOR = 'rgba(100, 116, 139, 0.9)'
 const WALL_COLOR = 'rgba(217, 119, 6, 0.95)'
-const DONE_COLOR = 'rgba(148, 163, 184, 0.75)'
+// The selected robot's route: graph legs as dark-green dashes (its green booking covers them),
+// driven legs solid grey, a Go to (free nav) path as thin purple dots
+const ROUTE_COLOR = '#166534'
+const ROUTE_WIDTH = 15
+const ROUTE_DASH = [12, 26]
+const DONE_COLOR = 'rgba(148, 163, 184, 0.9)'
+const FREE_NAV_COLOR = '#7C3AED'
+const FREE_NAV_WIDTH = 5
+const FREE_NAV_DOTS = [2, 9]
 
-export function drawGraphLayer(ctx, toScreen, { points, links, selectedKey, pending, plan, accent }) {
-  const byId = new Map(points.map((p) => [p.id, p]))
-  const polyline = (pts) => {
-    if (!pts || pts.length < 2) return
-    ctx.beginPath()
-    pts.forEach((p, k) => {
-      const s = toScreen(p.x, p.y)
-      if (k === 0) ctx.moveTo(s.x, s.y)
-      else ctx.lineTo(s.x, s.y)
-    })
-    ctx.stroke()
+function strokePath(ctx, toScreen, pts) {
+  if (!pts || pts.length < 2) return
+  ctx.beginPath()
+  pts.forEach((p, k) => {
+    const s = toScreen(p.x, p.y)
+    if (k === 0) ctx.moveTo(s.x, s.y)
+    else ctx.lineTo(s.x, s.y)
+  })
+  ctx.stroke()
+}
+
+// plan: { robotLeg, legs, doneFlags, freeNav }
+export function drawRoute(ctx, toScreen, { robotLeg, legs, doneFlags, freeNav = false }) {
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  if (freeNav) {
+    ctx.strokeStyle = FREE_NAV_COLOR
+    ctx.lineWidth = FREE_NAV_WIDTH
+    ctx.setLineDash(FREE_NAV_DOTS)
+    for (const leg of legs) strokePath(ctx, toScreen, leg)
+    strokePath(ctx, toScreen, robotLeg)
+    ctx.restore()
+    return
   }
+  ctx.lineWidth = ROUTE_WIDTH
+  legs.forEach((leg, k) => {
+    const done = Boolean(doneFlags?.[k])
+    ctx.strokeStyle = done ? DONE_COLOR : ROUTE_COLOR
+    ctx.setLineDash(done ? [] : ROUTE_DASH)
+    strokePath(ctx, toScreen, leg)
+  })
+  ctx.strokeStyle = ROUTE_COLOR
+  ctx.setLineDash(ROUTE_DASH)
+  strokePath(ctx, toScreen, robotLeg)
+  ctx.restore()
+}
+
+export function drawGraphLayer(ctx, toScreen, { points, links, selectedKey, pending, accent }) {
+  const byId = new Map(points.map((p) => [p.id, p]))
+  const polyline = (pts) => strokePath(ctx, toScreen, pts)
 
   ctx.save()
   ctx.lineCap = 'round'
@@ -41,20 +78,6 @@ export function drawGraphLayer(ctx, toScreen, { points, links, selectedKey, pend
     ctx.setLineDash([])
   }
 
-  if (plan) {
-    ctx.lineWidth = 5
-    if (plan.dashed) ctx.setLineDash([2, 9])
-    const done = plan.doneLegs ?? 0
-    plan.legs.forEach((leg, k) => {
-      ctx.strokeStyle = (plan.doneFlags ? plan.doneFlags[k] : k < done) ? DONE_COLOR : accent
-      polyline(leg)
-    })
-    ctx.setLineDash([])
-    ctx.strokeStyle = accent
-    ctx.setLineDash([7, 5])
-    polyline(plan.robotLeg)
-    ctx.setLineDash([])
-  }
   ctx.restore()
 }
 
@@ -174,7 +197,8 @@ export function distToSegment(p, a, b) {
 // -- Combined view (Path Editor and C2) ------------------------------------------
 // Each other map's walls drawn in its own colour over the base map, so double walls show where
 // the maps disagree. The tinted copy of each image is built once.
-const COMBINED_COLORS = ['#2563EB', '#DB2777', '#059669', '#D97706', '#7C3AED', '#0891B2']
+// Other maps' walls in the Stacked View: greys, lighter than the base map's near-black walls
+const COMBINED_COLORS = ['#71717A', '#A1A1AA', '#52525B']
 export const combinedColor = (maps, m) => COMBINED_COLORS[Math.max(0, maps.indexOf(m) - 1) % COMBINED_COLORS.length]
 
 const tintCache = new WeakMap()

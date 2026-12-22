@@ -10,11 +10,11 @@ import { WarningModal } from './ui/WarningModal'
 import { centreOn, degToRad, fitView, quaternionToYaw, worldToPixel, worldToScreen } from '../lib/c2Coords'
 import { POSE_ID, POSE_TYPE, displayName, displayNumber, withMapPoints } from '../lib/c2Pins'
 import { applyFrame, framesOnto, linksFromKeys, partnerOf } from '../lib/c2Graph'
-import { combinedColor, drawGraphLayer, drawMapsOnto } from '../lib/c2GraphDraw'
+import { combinedColor, drawGraphLayer, drawMapsOnto, drawRoute } from '../lib/c2GraphDraw'
 import { subscribeNavPlan } from '../lib/c2NavPath'
 import { legsOf, segmentText as segmentTextOf } from '../lib/c2Preview'
 import { commandBlocker } from '../lib/c2Blocker'
-import { cancel, relocalize, setPaused as sendPaused, startRun, takePhotos } from '../lib/c2Commands'
+import { cancel, charge, release, relocalize, setPaused as sendPaused, startRun, takePhotos } from '../lib/c2Commands'
 import { connectRosbridge, subscribe } from '../services/rosbridge'
 import { useActiveGraph } from '../hooks/useActiveGraph'
 import { subscribeLaserScan } from '../navplan_tester/lib/navplanRos'
@@ -25,9 +25,12 @@ import { SendPopover } from './dashboard/SendPopover'
 import { MapTools } from './dashboard/MapTools'
 import { MapTag, ViewMenu } from './ui/ViewMenu'
 import { StandingIcon } from './ui/Icons'
-import { TEXT_TONE, TONE } from './dashboard/ui'
+import { NavBadge, TEXT_TONE, TONE } from './dashboard/ui'
 import { navBadge } from '../lib/c2Status'
+import { initialView, othersOnto } from '../lib/c2View'
 import { localizationCheck, readyChecks, sendBlocker } from '../lib/c2Steps'
+import { pickSelected } from '../lib/c2Select'
+import { drawHeld, heldOnMap, isRunActive } from '../lib/c2Traffic'
 import '../navplan_tester/tester.css'
 
 // Runs the active graph; nothing is edited here (that is the Path Editor). Down the left, the
@@ -44,8 +47,10 @@ const HOVER_CARD_LINGER_MS = 250
 const STOP_REACHED_M = 0.7
 const SELECTED_KEY = 'htxgrrt.c2.selectedRobot'
 const SCAN_KEY = 'htxgrrt.c2.showScan'
-const DESTINATION_TYPES = new Set(['action', 'home'])
-const ACTIVE_RUN = new Set(['sending', 'executing', 'recovering', 'photos'])
+const DESTINATION_TYPES = new Set(['action', 'home', 'charger', 'staging'])
+// Pins the map chooser offers next to a robot: the ones a click opens
+const canPickPin = (p) => DESTINATION_TYPES.has(p.type)
+const DEFAULT_PRIORITY = 50
 const FAILED_RUN = new Set(['rejected', 'errored', 'cancelled'])
 
 // The robot centred, at twice the zoom that fits the whole map, turned as the map is.
@@ -96,17 +101,15 @@ function NoActiveGraph({ onOpenGraphs }) {
 }
 
 // robots: c2_fleet's registered robots (App holds the one socket). onOpenGraphs: to Graph Manager.
-export function Dashboard({ robots, onOpenGraphs }) {
+export function Dashboard({ robots, traffic, onOpenGraphs }) {
   const active = useActiveGraph()
   if (active.loaded && !active.graphId) return <NoActiveGraph onOpenGraphs={onOpenGraphs} />
-  return <ActiveDashboard robots={robots} graphId={active.graphId} />
+  return <ActiveDashboard robots={robots} traffic={traffic} graphId={active.graphId} />
 }
 
-// One robot is selected: its card is open, its lidar scan is drawn (rosbridge), and the steps
-// apply to it. Every robot is drawn on its map from its status.
-function pickSelected(robots, id) {
-  return robots.find((r) => r.robot_id === id) ?? robots.find((r) => r.online) ?? robots[0] ?? null
-}
+// One robot is selected (or none, after a click on the fleet panel's empty space): its card is
+// open, its lidar scan is drawn (rosbridge), and the steps apply to it. Every robot is drawn on
+// its map from its status.
 
 // A robot's map marker colour: its status badge's, or null (the theme's) when the badge has none
 const toneColor = (live, navState) => TONE[navBadge(live, navState).tone] ?? null
@@ -118,7 +121,7 @@ const poseOf = (r) => {
   } : null
 }
 
-function ActiveDashboard({ robots, graphId }) {
+function ActiveDashboard({ robots, traffic, graphId }) {
   // -- graph ---------------------------------------------------------------
   const { graphs, status: storeStatus } = useC2GraphStore()
   const graph = graphs.find((g) => g.id === graphId) ?? null
@@ -185,8 +188,9 @@ function ActiveDashboard({ robots, graphId }) {
   // One map at a time (following the robot by default), or every map of the graph side by
   // side, as in the Path Editor.
   const [viewMap, setViewMap] = useState(null)
-  // All maps side by side is where C2 opens; a map tab or a tile's header shows one alone.
-  const [allMaps, setAllMaps] = useState(true)
+  // Stacked View is where C2 opens (Overview when a map is not lined up); a map tab or a
+  // tile's header shows one alone.
+  const [allMaps, setAllMaps] = useState(false)
   const [follow, setFollow] = useState(true)
   const shownMap = graphMaps.includes(viewMap) ? viewMap : (robotInGraph ? robotMap : graphMaps[0] ?? null)
   // Following: the shown map changes with the robot's, e.g. across a map switch.
@@ -195,12 +199,15 @@ function ActiveDashboard({ robots, graphId }) {
   }, [follow, robotInGraph, robotMap])
   // Combined: every map lined up on one base map (the robot's, by default), as in the
   // Path Editor. View only.
-  const [combined, setCombined] = useState(false)
+  const [combined, setCombined] = useState(true)
+  // Set once the opening view is settled, or the user picked one
+  const viewPicked = useRef(false)
   const [combinedOn, setCombinedOn] = useState(null)
   const combinedBase = combined
     ? (graphMaps.includes(combinedOn) ? combinedOn : robotInGraph ? robotMap : graphMaps[0] ?? null)
     : null
   const showMap = useCallback((m) => {
+    viewPicked.current = true
     setCombined(false)
     setAllMaps(false)
     setViewMap(m)
@@ -275,20 +282,23 @@ function ActiveDashboard({ robots, graphId }) {
 
   // -- running: c2_fleet runs the route; the run rides on the robot's fleet view ------
   const run = fleetRobot?.run ?? null
-  const runActive = Boolean(run && ACTIVE_RUN.has(run.state))
-  const running = runActive || navState === 'navigating' || navState === 'map_switching'
+  const runActive = isRunActive(run)
+  const switching = navState === 'map_switching'
+  const running = runActive || navState === 'navigating' || switching
+  // What a new route replaces: c2_fleet cancels it first (true = a goal C2 did not send)
+  const replacing = running ? (runActive ? run?.target?.name ?? true : true) : null
 
   const loc = localizationCheck({ robotMap, robotInGraph, locStatus, running, label })
   const checks = readyChecks({
-    statusLive, walking: status?.walking_enabled, mode: robot?.mode, loc, paused: Boolean(robot?.paused),
+    statusLive, walking: status?.walking_enabled, mode: robot?.mode, loc, paused: Boolean(robot?.paused), navState,
   })
 
   // Previews and destination checks come from c2_fleet, the planner of record.
   const preview = usePlanPreview(robotId, targetId, robotAt, graph ? `${graph.id}:${graph.updatedAt ?? ''}` : '')
-  const navBlock = commandBlocker(fleetRobot, 'navplan')
+  const navBlock = robotId ? commandBlocker(fleetRobot, 'navplan') : 'Pick a robot first'
   const blockers = {
-    to: sendBlocker({ navBlock, checks, running, preview, mode: 'to' }),
-    through: sendBlocker({ navBlock, checks, running, preview, mode: 'through' }),
+    to: sendBlocker({ navBlock, checks, switching, preview, mode: 'to' }),
+    through: sendBlocker({ navBlock, checks, switching, preview, mode: 'through' }),
   }
 
   // Hovering Go to / Go through links in the card draws that route.
@@ -336,6 +346,7 @@ function ActiveDashboard({ robots, graphId }) {
     && Math.hypot(target.x - robotAt.x, target.y - robotAt.y) < 1.0)
   const photoBlock = commandBlocker(fleetRobot, 'photos')
   const [photoOnArrival, setPhotoOnArrival] = useState(false)
+  const [priority, setPriority] = useState(DEFAULT_PRIORITY)
   useEffect(() => { setPhotoOnArrival(false) }, [targetId])
   const [photoJob, setPhotoJob] = useState(null)
   useEffect(() => { setPhotoJob(null) }, [robotId])
@@ -370,6 +381,8 @@ function ActiveDashboard({ robots, graphId }) {
     const body = {
       target_pin_id: target.id, mode, expect_stops: plan.stops.map((s) => s.id),
       photos: Boolean(photoable && cameras.length && photoOnArrival),
+      priority,
+      replace: Boolean(replacing),
     }
     setSending(true); setSendError(null); setResult(null)
     startRun(robotId, body)
@@ -385,6 +398,8 @@ function ActiveDashboard({ robots, graphId }) {
   // -- pause and cancel, on every robot's row ------------------------------------
   // Unpausing lets navigation drive the robot, so it asks first, in the dashboard's own warning dialog.
   const [askUnpause, setAskUnpause] = useState(null)
+  // Releasing hands the robot back to C2, so it asks first too.
+  const [askRelease, setAskRelease] = useState(null)
   const [rowBusy, setRowBusy] = useState(null)
   const [rowResults, setRowResults] = useState({})
   const rowDone = useCallback((id, ok, message) => {
@@ -404,6 +419,16 @@ function ActiveDashboard({ robots, graphId }) {
     if (r.status?.is_paused) { setAskUnpause(r.robot_id); return }
     pauseRobot(r.robot_id, true)
   }
+  function releaseRobot(id) {
+    setAskRelease(null)
+    setRowBusy(id)
+    release(id)
+      .then((res) => rowDone(id, res.success, res.message || 'Released.'))
+      .catch((e) => rowDone(id, false, e.message))
+  }
+  function handleRelease(r) {
+    setAskRelease(r.robot_id)
+  }
   // Ends the robot's run too, even while C2 itself is driving it (recovering, photos).
   function handleCancel(r) {
     const id = r.robot_id
@@ -412,6 +437,17 @@ function ActiveDashboard({ robots, graphId }) {
       .then((res) => rowDone(id, res.success, res.message || 'Cancel requested.'))
       .catch((e) => rowDone(id, false, e.message))
   }
+
+  function handleCharge(r) {
+    const id = r.robot_id
+    setRowBusy(id)
+    charge(id)
+      .then((run) => (FAILED_RUN.has(run.state)
+        ? rowDone(id, false, run.message || 'The route was refused.')
+        : rowDone(id, true, `Going to ${run.target?.name ?? 'a charger'}.`)))
+      .catch((e) => rowDone(id, false, e.message))
+  }
+  const chargeBlock = pins.some((p) => p.type === 'charger') ? null : 'This graph has no Charger pins'
 
   // -- lidar ---------------------------------------------------------------
   const [scan, setScan] = useState(null)
@@ -450,7 +486,15 @@ function ActiveDashboard({ robots, graphId }) {
     return [m, linksFromKeys(pinsByMap.get(m) ?? NONE, links, g?.grid ?? null, g?.info ?? byId.get(m))]
   })), [graphMaps, pinsByMap, links, gridFor, byId])
 
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-bright').trim() || '#7C3AED'
+  // Bottom to top: graph links, others' bookings (amber), the selected robot's route, its own
+  // bookings (green), which cover the part of its route it has booked
+  const routeColor = TONE.ok
+  const namedById = useMemo(() => new Map(named.map((p) => [p.id, p])), [named])
+  const previewFreeNav = Boolean(activePlan) && hoverMode === 'to'
+  const drawBooked = (ctx, toScreen, m, place) => {
+    const held = heldOnMap(traffic, namedById, m, robotId)
+    return (mine) => drawHeld(ctx, toScreen, held, namedById, place, mine ? TONE.ok : TONE.warn, mine)
+  }
   const drawUnderFor = (m) => (ctx, toScreen) => {
     const onMap = (leg) => leg[0]?.map === m
     const robotHere = robotMap === m
@@ -459,21 +503,26 @@ function ActiveDashboard({ robots, graphId }) {
       links: linksByMap.get(m) ?? NONE,
       selectedKey: null,
       pending: null,
-      plan: activePlan
-        ? { robotLeg: robotHere ? activePlan.robotLeg : null, legs: activePlan.legs.filter(onMap) }
-        : runActive
-          ? run.mode === 'to'
-            ? { robotLeg: null, legs: robotHere && navPath?.length > 1 ? [navPath] : [], dashed: true }
-            : (() => {
-              const legs = runLegs.filter(onMap)
-              return { robotLeg: null, legs, doneFlags: legs.map((l) => runStops.indexOf(l[1]) < reached) }
-            })()
-          : null,
-      accent,
+      accent: routeColor,
     })
+    const booked = drawBooked(ctx, toScreen, m, (p) => p)
+    booked(false)
+    const plan = activePlan
+      ? { robotLeg: robotHere ? activePlan.robotLeg : null, legs: activePlan.legs.filter(onMap), freeNav: previewFreeNav }
+      : runActive
+        ? run.mode === 'to'
+          ? { robotLeg: null, legs: robotHere && navPath?.length > 1 ? [navPath] : [], freeNav: true }
+          : (() => {
+            const legs = runLegs.filter(onMap)
+            return { robotLeg: null, legs, doneFlags: legs.map((l) => runStops.indexOf(l[1]) < reached) }
+          })()
+        : null
+    if (plan) drawRoute(ctx, toScreen, plan)
+    booked(true)
     const route = activePlan?.stops ?? (runActive ? runStops : NONE)
     route.forEach((p, i) => {
-      if (p.map === m && (p.type === 'simple' || p.type === 'home')) drawStepBadge(ctx, toScreen(p.x, p.y), `#${i + 1}`, p.type === 'home')
+      const round = p.type === 'home' || p.type === 'charger'
+      if (p.map === m && (p.type === 'simple' || round)) drawStepBadge(ctx, toScreen(p.x, p.y), `#${i + 1}`, round)
     })
   }
 
@@ -496,6 +545,18 @@ function ActiveDashboard({ robots, graphId }) {
     return { ...robot, position: applyFrame(f, robot.position), yaw: (robot.yaw ?? 0) + f.turn }
   }, [frames, robot, robotMap])
   const notJoined = frames ? graphMaps.filter((m) => !frames.has(m)) : NONE
+  const othersCombined = useMemo(() => (frames
+    ? othersOnto(otherRobots.map((r) => (r.online ? poseOf(r) : null)).filter((p) => p?.map), frames)
+    : NONE), [frames, otherRobots])
+  // Once, when the first graph is in: Overview instead if Stacked would leave a map out.
+  useEffect(() => {
+    if (viewPicked.current || !graph || !frames) return
+    viewPicked.current = true
+    if (initialView({ mapCount: graphMaps.length, notJoined }) === 'overview') {
+      setCombined(false)
+      setAllMaps(true)
+    }
+  }, [graph, frames, graphMaps, notJoined])
 
   const drawCombined = (ctx, toScreen) => {
     drawMapsOnto(ctx, toScreen, frames, combinedBase, images, byId, (m) => combinedColor(graphMaps, m))
@@ -506,22 +567,26 @@ function ActiveDashboard({ robots, graphId }) {
       links: combinedLinks,
       selectedKey: null,
       pending: null,
-      plan: activePlan
-        ? { robotLeg: leg(activePlan.robotLeg, robotMap), legs: legs(activePlan.legs) }
-        : runActive
-          ? run.mode === 'to'
-            ? { robotLeg: null, legs: navPath?.length > 1 ? [leg(navPath, robotMap)] : [], dashed: true }
-            : {
-              robotLeg: null,
-              legs: legs(runLegs),
-              doneFlags: runLegs.map((l) => runStops.indexOf(l[1]) < reached),
-            }
-          : null,
-      accent,
+      accent: routeColor,
     })
+    const booked = [...frames.keys()].map((m) => drawBooked(ctx, toScreen, m, (p) => (p ? toBase(p) : null)))
+    booked.forEach((b) => b(false))
+    const plan = activePlan
+      ? { robotLeg: leg(activePlan.robotLeg, robotMap), legs: legs(activePlan.legs), freeNav: previewFreeNav }
+      : runActive
+        ? run.mode === 'to'
+          ? { robotLeg: null, legs: navPath?.length > 1 ? [leg(navPath, robotMap)] : [], freeNav: true }
+          : {
+            robotLeg: null,
+            legs: legs(runLegs),
+            doneFlags: runLegs.map((l) => runStops.indexOf(l[1]) < reached),
+          }
+        : null
+    if (plan) drawRoute(ctx, toScreen, plan)
+    booked.forEach((b) => b(true))
     const route = activePlan?.stops ?? (runActive ? runStops : NONE)
     route.forEach((p, i) => {
-      const q = (p.type === 'simple' || p.type === 'home') && toBase(p)
+      const q = (p.type === 'simple' || p.type === 'home' || p.type === 'charger') && toBase(p)
       if (q) drawStepBadge(ctx, toScreen(q.x, q.y), `#${i + 1}`)
     })
   }
@@ -597,12 +662,13 @@ function ActiveDashboard({ robots, graphId }) {
     const onKey = (e) => {
       if (e.key !== 'Escape') return
       if (askUnpause) { setAskUnpause(null); return }
+      if (askRelease) { setAskRelease(null); return }
       if (reloc === 'placing' || reloc === 'placed') { cancelReloc(); return }
       setPopover(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [reloc, cancelReloc, askUnpause])
+  }, [reloc, cancelReloc, askUnpause, askRelease])
 
   // -- robot card ------------------------------------------------------------
   const relocBlock = commandBlocker(fleetRobot, 'relocalize')
@@ -623,7 +689,8 @@ function ActiveDashboard({ robots, graphId }) {
       d={{
         fleetRobot, live: statusLive, status, robot, robotMap, mapLabel: label, checks,
         uiUrl: fleetRobot.ui_url ?? null, onOpenUi: () => window.open(fleetRobot.ui_url, '_blank', 'noopener'),
-        onPause: handlePause, onCancel: handleCancel, rowBusy: rowBusy === robotId, rowResult: rowResults[robotId] ?? null,
+        onPause: handlePause, onCancel: handleCancel, onRelease: handleRelease, onCharge: handleCharge, chargeBlock,
+        rowBusy: rowBusy === robotId, rowResult: rowResults[robotId] ?? null,
         reloc, posePin, relocBlocked, relocBlock, busy,
         onStartReloc: startReloc, onCancelReloc: cancelReloc, onSendReloc: handleSendReloc,
         placeHint: `Click where the robot is${allMaps ? ', on its map' : ` on ${label(shownMap)}`}.`,
@@ -650,12 +717,14 @@ function ActiveDashboard({ robots, graphId }) {
         robotId={robotId}
         onPickRobot={selectRobot}
         blockers={blockers}
+        replacing={replacing}
         sending={sending}
         error={sendError}
         onHoverMode={setHoverMode}
         onSend={sendRoute}
         onViewPhotos={() => setViewerId(target.id)}
         photoOption={{ show: photoable && cameras.length > 0, checked: photoOnArrival, onChange: setPhotoOnArrival }}
+        priority={{ value: priority, onChange: setPriority }}
         photoNow={{
           show: photoable && atTarget && !running && cameras.length > 0,
           blocked: photoBlock, taking: photoJob?.phase === 'taking', onTake: snapPhotos,
@@ -663,6 +732,12 @@ function ActiveDashboard({ robots, graphId }) {
         onClose={() => setPopover(null)}
       />
     )
+  }
+
+  // The robot's navigation badge, for the map's robot / waypoint chooser
+  const badgeOf = (id) => {
+    const r = robots.find((x) => x.robot_id === id)
+    return r ? <NavBadge live={Boolean(r.online)} navState={r.status?.navigation_state} /> : null
   }
 
   return (
@@ -676,6 +751,14 @@ function ActiveDashboard({ robots, graphId }) {
         onConfirm={() => pauseRobot(askUnpause, false)}
         onCancel={() => setAskUnpause(null)}
       />
+      <WarningModal
+        open={Boolean(askRelease)}
+        heading="RELEASE"
+        title={`Release ${askRelease ?? 'the robot'} from its station`}
+        body="It becomes available again: C2 may send it on a new route and move it on its own. Only release it once its task here is done."
+        onConfirm={() => releaseRobot(askRelease)}
+        onCancel={() => setAskRelease(null)}
+      />
       <FleetPanel
         mapLabel={label}
         robots={robots}
@@ -683,6 +766,9 @@ function ActiveDashboard({ robots, graphId }) {
         onSelect={selectRobot}
         onPause={handlePause}
         onCancel={handleCancel}
+        onRelease={handleRelease}
+        onCharge={handleCharge}
+        chargeBlock={chargeBlock}
         busyId={rowBusy}
         results={rowResults}
         details={details}
@@ -712,8 +798,8 @@ function ActiveDashboard({ robots, graphId }) {
                 </>
               ),
             }))}
-            onOverview={() => { setCombined(false); setAllMaps(true) }}
-            onStacked={() => { setAllMaps(false); setCombined(true) }}
+            onOverview={() => { viewPicked.current = true; setCombined(false); setAllMaps(true) }}
+            onStacked={() => { viewPicked.current = true; setAllMaps(false); setCombined(true) }}
             onMap={showMap}
             stackedHint="All the maps laid on one, as in the Path Editor"
           />
@@ -752,6 +838,11 @@ function ActiveDashboard({ robots, graphId }) {
               const mi = byId.get(m)
               const robotHere = combinedBase ? robotCombined : robotMap === m ? robot : null
               const tilePins = combinedBase ? combinedPins : pinsByMap.get(m) ?? NONE
+              // Every robot on this tile, clickable to select it
+              const tileRobots = [
+                ...(robotHere?.position ? [{ id: robotId, position: robotHere.position, badge: badgeOf(robotId) }] : []),
+                ...((combinedBase ? othersCombined : othersOn.get(m)) ?? NONE).map((o) => ({ id: o.robot_id, position: o.position, badge: badgeOf(o.robot_id) })),
+              ]
               return (
                 <div key={m} className={allMaps ? 'panel' : undefined} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
                   {allMaps && (
@@ -782,6 +873,10 @@ function ActiveDashboard({ robots, graphId }) {
                           robot={robotHere}
                           robotName={robotId}
                           robotColor={toneColor(statusLive, navState)}
+                          blink
+                          robots={tileRobots}
+                          onSelectRobot={selectRobot}
+                          canPick={canPickPin}
                           onViewChange={viewSetter(m)}
                           onPlace={handlePlace(m)}
                           onSelect={selectOn(m)}
@@ -799,7 +894,7 @@ function ActiveDashboard({ robots, graphId }) {
                           waypoints={[]}
                           scan={showScan && scanLive && robotHere ? scan : null}
                           ghost={null}
-                          others={combinedBase ? undefined : othersOn.get(m)}
+                          others={combinedBase ? othersCombined : othersOn.get(m)}
                         />
                         {cardPoint?.map === m && cardPoint.id !== targetId && (
                           <C2PoiHoverCard
@@ -854,7 +949,7 @@ function ActiveDashboard({ robots, graphId }) {
                     : reloc === 'sending' ? 'Relocalizing…'
                       : run?.state === 'recovering' ? 'Map switch did not localize: recovering automatically…'
                         : runActive ? `Walking to ${run.target?.name}`
-                        : 'Click a Point of Interest or Home to send a robot'}
+                        : 'Click a Point of Interest, Home, Charger or Staging pin to send a robot'}
               </div>
               {combinedBase && (
                 <div className="val-mono" style={{ alignSelf: 'flex-start', padding: '4px 8px', borderRadius: 4, fontSize: 10, background: 'var(--panel-bg)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 2 }}>

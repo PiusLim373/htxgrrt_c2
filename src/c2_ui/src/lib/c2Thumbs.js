@@ -84,8 +84,8 @@ function drawRoute(ctx, graph, where, colors, dpr) {
 export function pinColors() {
   const css = getComputedStyle(document.documentElement)
   const v = (name, fallback) => css.getPropertyValue(name).trim() || fallback
-  const simple = v('--pin-simple', '#1D4ED8')
-  return { action: v('--pin-poi', '#DC2626'), simple, home: v('--pin-home', '#34D399'), map_switch: simple }
+  const simple = v('--pin-simple', '#1F1F1F')
+  return { action: v('--pin-poi', '#DC2626'), simple, home: v('--pin-home', '#34D399'), charger: v('--pin-charger', '#2DD4BF'), staging: v('--pin-staging', '#FB923C'), map_switch: v('--pin-map-switch', '#1D4ED8') }
 }
 
 // A graph's picture: its maps laid on one (Stacked View) when every map is joined, else side by

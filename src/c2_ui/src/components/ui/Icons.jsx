@@ -11,12 +11,14 @@ function Svg({ size = 16, children, ...rest }) {
   )
 }
 
-// A battery filled to level (0-100).
-export const BatteryIcon = ({ level = 0, ...p }) => (
+// A battery filled to level (0-100); charging: a lightning bolt instead of the fill.
+export const BatteryIcon = ({ level = 0, charging = false, ...p }) => (
   <Svg {...p}>
     <rect x="2" y="7" width="18" height="10" rx="2" />
     <path d="M22 11v2" />
-    {level > 0 && <rect x="4.5" y="9.5" width={Math.max(1, 13 * level / 100)} height="5" rx="0.5" fill="currentColor" stroke="none" />}
+    {charging
+      ? <path d="M12.6 8.2 8.4 12.6h3l-1.2 3.4 4.4-4.6h-3z" fill="currentColor" stroke="none" />
+      : level > 0 && <rect x="4.5" y="9.5" width={Math.max(1, 13 * level / 100)} height="5" rx="0.5" fill="currentColor" stroke="none" />}
   </Svg>
 )
 
@@ -50,6 +52,12 @@ export const PlayIcon = (p) => (
   </Svg>
 )
 
+// A lightning bolt: send to a charger
+export const BoltIcon = (p) => (
+  <Svg {...p}>
+    <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+  </Svg>
+)
 export const StopIcon = (p) => (
   <Svg {...p}>
     <rect x="5.5" y="5.5" width="13" height="13" rx="1.5" fill="currentColor" />
@@ -148,6 +156,14 @@ export const LockIcon = (p) => (
   <Svg {...p}>
     <rect x="5" y="11" width="14" height="9" rx="1.8" />
     <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Svg>
+)
+
+// Released from a station: an open padlock.
+export const UnlockIcon = (p) => (
+  <Svg {...p}>
+    <rect x="5" y="11" width="14" height="9" rx="1.8" />
+    <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
   </Svg>
 )
 

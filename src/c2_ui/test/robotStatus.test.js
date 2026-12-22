@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isBarePrefix, todayPrefix } from '../src/lib/dates.js'
-import { battery, navBadge, robotAlerts } from '../src/lib/c2Status.js'
+import { battery, navBadge, robotAlerts, showsCharge, routeLine } from '../src/lib/c2Status.js'
 import { readyChecks } from '../src/lib/c2Steps.js'
 
 const loc = { ok: true, text: 'Localized on Room A' }
@@ -20,6 +20,16 @@ test('each state has its badge: idle stands out, waiting states spin, offline is
   for (const s of ['unlocalized', 'navigation_failed', 'error']) assert.equal(navBadge(true, s).tone, 'bad')
   assert.deepEqual(navBadge(false, 'navigating'), { text: 'OFFLINE', tone: null, spin: false })
   assert.deepEqual(navBadge(true, ''), { text: 'UNKNOWN', tone: null, spin: false })
+})
+
+test('waiting looks like idle; station and charging have their own tones', () => {
+  assert.deepEqual(navBadge(true, 'waiting'), { text: 'WAITING', tone: 'idle', spin: false })
+  assert.deepEqual(navBadge(true, 'station'), { text: 'STATION', tone: 'station', spin: false })
+  assert.deepEqual(navBadge(true, 'charging'), { text: 'CHARGING', tone: 'charging', spin: false })
+})
+
+test('at a station the badge says it, so no extra warning', () => {
+  assert.deepEqual(alerts({ navState: 'station' }, { navState: 'station' }), [])
 })
 
 test('a ready robot shows no warnings', () => assert.deepEqual(alerts(), []))
@@ -45,10 +55,34 @@ test('a date alone is not a name', () => {
 })
 
 test('battery: a plain number until it runs low, nothing without a reading', () => {
-  assert.deepEqual(battery(true, 80), { text: '80%', level: 80, tone: null })
+  assert.deepEqual(battery(true, 80), { text: '80%', level: 80, tone: null, charging: false })
   assert.equal(battery(true, 40).tone, 'warn')
   assert.equal(battery(true, 20).tone, 'bad')
   assert.equal(battery(true, 140).level, 100)
   assert.equal(battery(true, undefined), null)
   assert.equal(battery(false, 80), null)
+})
+
+test('a charging robot shows a green charging battery, even when low', () => {
+  assert.deepEqual(battery(true, 15, 'charging'), { text: '15%', level: 15, tone: 'ok', charging: true })
+  assert.equal(battery(true, 15, 'idle').charging, false)
+  assert.equal(battery(true, 15, 'paused').tone, 'bad')
+})
+
+test('Charge replaces Cancel only on an idle or canceled robot with no route running', () => {
+  const r = (navState, run = null, online = true) => ({ online, status: { navigation_state: navState }, run })
+  assert.equal(showsCharge(r('idle')), true)
+  assert.equal(showsCharge(r('canceled')), true)
+  assert.equal(showsCharge(r('idle', { state: 'waiting' })), false)
+  assert.equal(showsCharge(r('idle', { state: 'completed' })), true)
+  assert.equal(showsCharge(r('navigating')), false)
+  assert.equal(showsCharge(r('charging')), false)
+  assert.equal(showsCharge(r('idle', null, false)), false)
+})
+
+test('robot list line: where a running route goes and its priority', () => {
+  const run = { state: 'executing', target: { name: 'POI2' }, priority: 75 }
+  assert.equal(routeLine({ online: true, run }), 'To POI2 · priority 75')
+  assert.equal(routeLine({ online: true, run: { ...run, state: 'completed' } }), null)
+  assert.equal(routeLine({ online: false, run }), null)
 })

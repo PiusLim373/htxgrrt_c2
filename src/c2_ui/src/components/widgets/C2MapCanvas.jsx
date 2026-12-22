@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useThemeTick } from '../../hooks/useThemeTick'
 import { screenToWorld, worldToScreen } from '../../lib/c2Coords'
 import { drawNameChip, drawRobotMarker, robotMarkerReach } from '../../lib/c2GraphDraw'
+import { pickAt } from '../../lib/c2Pick'
 import { displayName, displayNumber, effectiveYaw, HEADING_TYPES } from '../../lib/c2Pins'
+import { StandingIcon } from '../ui/Icons'
+import { C2PinGlyph } from '../ui/C2PinGlyph'
 
 const MIN_ZOOM = 0.05
 const GLIDE_MS = 200
@@ -13,6 +16,8 @@ const ROBOT_RADIUS_M = 0.62
 const MAX_ZOOM = 40
 
 const PIN_HIT_PX = 18
+const NO_ROBOTS = []
+const ANY_PIN = () => true
 const HANDLE_HIT_PX = 11
 const HANDLE_ORBIT_PX = 48
 
@@ -27,8 +32,11 @@ function readColors() {
     accent: v('--accent-bright', '#7C3AED'),
     robot: v('--robot-marker', '#22D3EE'),
     action: v('--pin-poi', '#DC2626'),
-    simple: v('--pin-simple', '#1D4ED8'),
+    simple: v('--pin-simple', '#1F1F1F'),
+    map_switch: v('--pin-map-switch', '#1D4ED8'),
     home: v('--pin-home', '#34D399'),
+    staging: v('--pin-staging', '#FB923C'),
+    charger: v('--pin-charger', '#2DD4BF'),
     pose: v('--pose-marker', '#E879F9'),
   }
 }
@@ -36,16 +44,36 @@ function readColors() {
 export function C2MapCanvas({
   info, image, pins, selectedId, placingType, editable = true, view, robot, robotName = null, robotColor = null,
   onViewChange, onPlace, onSelect, onMovePin, onSetYaw, onRename, onHover, onSizeChange,
-  drawUnder, onEmptyClick, showNames = true,
+  drawUnder, onEmptyClick, showNames = true, blink = false,
+  // robots: [{ id, position }] in this view's world frame, clickable when onSelectRobot is set;
+  // a click on a robot over a pin that canPick allows opens a chooser between the two
+  robots = NO_ROBOTS, onSelectRobot = null, canPick = ANY_PIN,
 }) {
   const wrapRef = useRef(null)
   const canvasRef = useRef(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [cursor, setCursor] = useState('grab')
+  // The pin under the pointer: a simple waypoint shows its name only then
+  const [hoverId, setHoverId] = useState(null)
   const themeTick = useThemeTick()
   const dragRef = useRef(null)
   const lastPlaceRef = useRef(null)
   const chipRectsRef = useRef(new Map())
+  const [chooser, setChooser] = useState(null)   // { pin, robot } open
+  const chooserRef = useRef(null)
+  const closeChooser = useCallback(() => setChooser(null), [])
+  // Open: a click outside it or Escape closes it
+  useEffect(() => {
+    if (!chooser) return
+    const onDown = (e) => { if (!chooserRef.current?.contains(e.target)) setChooser(null) }
+    const onKey = (e) => { if (e.key === 'Escape') setChooser(null) }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [chooser])
 
   const [shownRobot, setShownRobot] = useState(robot)
   const shownRef = useRef(robot)
@@ -103,6 +131,20 @@ export function C2MapCanvas({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }
 
+  const robotPx = info ? Math.max(18, 0.6 * robotRadius(view.scale / info.resolution)) : 18
+  const robotPoints = useCallback(() => robots
+    .filter((r) => r.position)
+    .map((r) => ({ id: r.id, ...toScreen(r.position.x, r.position.y) })), [robots, toScreen])
+  const robotAt = useCallback((pt) => pickAt(pt, [], robotPoints(), { pinPx: 0, robotPx }).robot,
+    [robotPoints, robotPx])
+  // A robot on a pin under the pointer: { pin, robot }, else null
+  const bothAt = (pt) => {
+    if (!onSelectRobot || placingType) return null
+    const pick = pickAt(pt, pins.filter(canPick).map((p) => ({ id: p.id, ...toScreen(p.x, p.y) })),
+      robotPoints(), { pinPx: PIN_HIT_PX, robotPx })
+    return pick.pin && pick.robot ? pick : null
+  }
+
   const hitTest = useCallback((pt) => {
     if (!info) return null
 
@@ -127,17 +169,35 @@ export function C2MapCanvas({
       }
     }
 
+    if (onSelectRobot && !placingType) {
+      const id = robotAt(pt)
+      if (id) return { kind: 'robot', id }
+    }
     return null
-  }, [info, pins, selectedId, editable, toScreen, rot])
+  }, [info, pins, selectedId, editable, toScreen, rot, onSelectRobot, placingType, robotAt])
   function onPointerDown(e) {
     if (!info) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const pt = localPoint(e)
+    closeChooser()
     const hit = hitTest(pt)
 
+    if (hit?.kind !== 'handle') {
+      // A robot on a pin: the chooser opens on release, so a drag from there still pans
+      const both = bothAt(pt)
+      if (both) {
+        dragRef.current = { kind: 'pan', startX: pt.x, startY: pt.y, moved: false, ox: view.x, oy: view.y, choose: both }
+        return
+      }
+    }
     if (hit?.kind === 'handle') {
       dragRef.current = { kind: 'handle', id: hit.id, startX: pt.x, startY: pt.y, moved: false }
       setCursor('grabbing')
+      return
+    }
+    if (hit?.kind === 'robot') {
+      // Selected on release, so a drag that starts on a robot still pans
+      dragRef.current = { kind: 'pan', startX: pt.x, startY: pt.y, moved: false, ox: view.x, oy: view.y, robotId: hit.id }
       return
     }
     if (hit?.kind === 'pin') {
@@ -160,8 +220,10 @@ export function C2MapCanvas({
     const drag = dragRef.current
     if (!drag) {
       onHover?.(toWorld(pt.x, pt.y))
+      const hit = hitTest(pt)
+      setHoverId(hit?.kind === 'pin' ? hit.id : null)
       if (placingType) setCursor('crosshair')
-      else setCursor(hitTest(pt) ? 'pointer' : 'grab')
+      else setCursor(hit ? 'pointer' : 'grab')
       return
     }
     if (!drag.moved && Math.hypot(pt.x - drag.startX, pt.y - drag.startY) > 4) drag.moved = true
@@ -201,6 +263,14 @@ export function C2MapCanvas({
     }
     setCursor(placingType ? 'crosshair' : 'grab')
     if (!drag || !info) return
+    if (drag.kind === 'pan' && !drag.moved && drag.choose) {
+      setChooser(drag.choose)
+      return
+    }
+    if (drag.kind === 'pan' && !drag.moved && drag.robotId) {
+      onSelectRobot?.(drag.robotId)
+      return
+    }
     if (drag.kind === 'pan' && !drag.moved) {
       const pt = localPoint(e)
       if (!placingType) {
@@ -270,6 +340,7 @@ export function C2MapCanvas({
       if (pin.type === 'pose') drawRobotMarker(ctx, s, (pin.yaw ?? 0) - rot, robotRadius(scale / info.resolution), c.pose, { ghost: true })
       const color = c[pin.type] ?? c.simple
       const selected = pin.id === selectedId
+      const hovered = pin.id === hoverId
       const yaw = effectiveYaw(pin)
       if (yaw != null) drawHeadingArrow(ctx, s, yaw - rot, color)
       const fromMap = pin.source === 'mapping'
@@ -277,7 +348,7 @@ export function C2MapCanvas({
         // A page drawing one map of a graph passes each pin's graph-wide name and number, so
         // the map shows the same "POI3" as the lists; counted over this map's pins otherwise.
         fromMap ? 'P' : pin.number ?? displayNumber(pin, ownPins),
-        showNames || selected ? pin.name ?? displayName(pin, ownPins) : null)
+        showNames || selected || hovered ? pin.name ?? displayName(pin, ownPins) : null, hovered)
       if (fromMap) drawMappingRing(ctx, s)
       if (pin.unpaired) drawUnpairedRing(ctx, s)
       if (pin.locked) drawLockBadge(ctx, s)
@@ -296,7 +367,7 @@ export function C2MapCanvas({
     if (editable && selected && !selected.locked && HEADING_TYPES.has(selected.type)) {
       drawRotateHandle(ctx, toScreen(selected.x, selected.y), (effectiveYaw(selected) ?? 0) - rot, selected.type === 'pose' ? c.pose : c.accent)
     }
-  }, [size, info, image, view, rot, pins, selectedId, shownRobot, robotName, robotColor, editable, toScreen, themeTick, drawUnder, showNames])
+  }, [size, info, image, view, rot, pins, selectedId, hoverId, shownRobot, robotName, robotColor, editable, toScreen, themeTick, drawUnder, showNames])
 
   return (
     <div ref={wrapRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
@@ -308,28 +379,77 @@ export function C2MapCanvas({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onDoubleClick={onDoubleClick}
-        onPointerLeave={() => onHover?.(null)}
+        onPointerLeave={() => { setHoverId(null); onHover?.(null) }}
         style={{ display: 'block', width: '100%', height: '100%', cursor, touchAction: 'none' }}
       />
+      {blink && shownRobot?.position && info && (() => {
+        // A CSS-pulsed ring over the marker, so the canvas never redraws to blink
+        const at = toScreen(shownRobot.position.x, shownRobot.position.y)
+        const r = robotRadius(view.scale / info.resolution) + 8
+        return (
+          <div
+            className="c2-robot-blink"
+            style={{ left: at.x - r, top: at.y - r, width: 2 * r, height: 2 * r, borderColor: robotColor ?? 'var(--robot-marker)' }}
+          />
+        )
+      })()}
+      {chooser && info && (() => {
+        const pin = pins.find((p) => p.id === chooser.pin)
+        const bot = robots.find((r) => r.id === chooser.robot)
+        if (!pin || !bot?.position) return null
+        const at = toScreen(bot.position.x, bot.position.y)
+        const pinName = pin.name ?? displayName(pin, pins.filter((p) => p.map === pin.map))
+        const pick = (fn) => (e) => { e.stopPropagation(); closeChooser(); fn() }
+        return (
+          <div
+            ref={chooserRef}
+            className="c2-pick-chooser"
+            style={{ left: at.x, top: at.y + robotPx + 10 }}
+          >
+            <div className="c2-pick-title val-mono">SELECT</div>
+            <button type="button" title={`Select ${bot.id}`} onClick={pick(() => onSelectRobot(bot.id))}>
+              <span className="c2-pick-icon"><StandingIcon size={18} /></span>
+              <span className="c2-pick-text">
+                <span className="c2-pick-name val-mono">{bot.id}</span>
+                <span className="c2-pick-sub val-mono">Robot</span>
+              </span>
+              {bot.badge}
+            </button>
+            <button type="button" title={`Select ${pinName}`} onClick={pick(() => onSelect(pin.id))}>
+              <span className="c2-pick-icon"><C2PinGlyph type={pin.type} size={18} /></span>
+              <span className="c2-pick-text">
+                <span className="c2-pick-name val-mono">{pinName}</span>
+                <span className="c2-pick-sub val-mono">{PICK_SUB[pin.type] ?? 'Waypoint'} · send a robot</span>
+              </span>
+            </button>
+          </div>
+        )
+      })()}
     </div>
   )
 }
 
+const PICK_SUB = { action: 'Point of Interest', home: 'Home', charger: 'Charger', staging: 'Staging' }
 const ACTION_RADIUS = 14
 const SIMPLE_RADIUS = 10
 const HOME_RADIUS = 15
-function drawPin(ctx, s, pin, color, selected, number, name) {
+function drawPin(ctx, s, pin, color, selected, number, name, hovered = false) {
   if (pin.type === 'pose') {
     drawPose(ctx, s, color, selected)
     // Above the heading ring, so it never covers the handle
     return drawNameChip(ctx, s.x, s.y - HANDLE_ORBIT_PX - 10, name, true, color)
   }
-  if (pin.type === 'simple') { drawSimple(ctx, s, color, selected); return null }
-  if (pin.type === 'home') {
-    drawHome(ctx, s, color, selected)
+  if (pin.type === 'simple') {
+    drawSimple(ctx, s, color, selected)
+    // Only on hover or when selected: simple waypoints are many and their names would crowd
+    return selected || hovered ? drawNameChip(ctx, s.x, s.y - SIMPLE_RADIUS - 6, name, true, color) : null
+  }
+  if (pin.type === 'home' || pin.type === 'charger') {
+    drawHome(ctx, s, color, selected, pin.type === 'charger')
     return drawNameChip(ctx, s.x, s.y - HOME_RADIUS - 6, name, selected, color)
   }
   if (pin.type === 'map_switch') return drawAction(ctx, s, color, selected, '⇄', name)
+  if (pin.type === 'staging') return drawAction(ctx, s, color, selected, 'S', name)
   return drawAction(ctx, s, color, selected, number, name)
 }
 
@@ -420,7 +540,8 @@ function drawSimple(ctx, s, color, selected) {
   ctx.restore()
 }
 
-function drawHome(ctx, s, color, selected) {
+// A Home ("H") or, with bolt, a Charger (lightning bolt)
+function drawHome(ctx, s, color, selected, bolt = false) {
   ctx.save()
   ctx.translate(s.x, s.y)
   if (selected) {
@@ -444,10 +565,23 @@ function drawHome(ctx, s, color, selected) {
   ctx.lineWidth = selected ? 3.2 : 2.6
   ctx.stroke()
   ctx.fillStyle = '#FFFFFF'
-  ctx.font = '700 18px Inter, system-ui, sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText('H', 0, 0.5)
+  if (bolt) {
+    const k = HOME_RADIUS / 12
+    ctx.beginPath()
+    ctx.moveTo(1.5 * k, -8 * k)
+    ctx.lineTo(-5 * k, 1.5 * k)
+    ctx.lineTo(-0.5 * k, 1.5 * k)
+    ctx.lineTo(-1.5 * k, 8 * k)
+    ctx.lineTo(5 * k, -1.5 * k)
+    ctx.lineTo(0.5 * k, -1.5 * k)
+    ctx.closePath()
+    ctx.fill()
+  } else {
+    ctx.font = '700 18px Inter, system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('H', 0, 0.5)
+  }
   ctx.restore()
 }
 function drawMappingRing(ctx, s) {

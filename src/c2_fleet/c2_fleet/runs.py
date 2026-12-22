@@ -2,8 +2,9 @@
 switch that did not converge, takes POI photos on arrival, and keeps every run in Mongo `runs`.
 
 Runs change only on the event loop; status from the MQTT thread hops onto it. A run is
-sending -> executing [-> recovering -> executing ...] [-> photos] -> completed, or ends
-cancelled / errored / rejected.
+waiting -> sending -> executing [-> waiting -> sending ... | -> recovering -> waiting ...]
+[-> photos] -> completed, or ends cancelled / errored / rejected. Traffic (traffic.py) decides
+when a waiting run sends its next part.
 """
 
 import asyncio
@@ -13,14 +14,16 @@ import math
 import time
 import uuid
 
+from c2_fleet import traffic
 from c2_fleet.commands import TIMEOUTS, CommandTimeout, GatewayDown, blocker
 from c2_fleet.photos import PhotoTokens
-from c2_fleet.planner import crossings_of, preview
+from c2_fleet.pins import display_name, yaw_to_quaternion
+from c2_fleet.planner import AT_PIN_M, STOP_KEYS, crossings_of, preview
 from c2_fleet.recovery import carry, crossing_into, try_pose
 
 log = logging.getLogger('c2_fleet.runs')
 
-ACTIVE = ('sending', 'executing', 'recovering', 'photos')
+ACTIVE = ('sending', 'executing', 'waiting', 'recovering', 'photos')
 FINAL = ('completed', 'cancelled', 'errored', 'rejected')
 # Only for robots that publish no walking_enabled
 NOT_STANDING = {'damping': 'lying limp (damping)', 'lie_down': 'lying down', 'sit': 'sitting'}
@@ -32,17 +35,29 @@ RECOVER_RETRY_SEC = 1.2
 RECOVER_SETTLE_SEC = 1.5
 PENDING_WAIT_SEC = 10.0
 PENDING_POLL_SEC = 0.2
+# Replacing a route: how long the robot gets to leave navigating after the cancel
+REPLACE_SETTLE_SEC = 10.0
+BUSY_NAV = ('navigating', 'map_switching')
 LAST_RUN_SEC = 60.0
 EVENTS_KEPT = 20
 ARRIVED_M = 0.5
+WAIT_WARN_SEC = 30.0
+# Hold / clear plans: at most one per robot this often
+HOLD_RETRY_SEC = 5.0
+# Robot states a blocked run's robot gets a hold plan in (it shows WAITING after)
+HOLD_FROM = ('idle', 'canceled', 'navigation_failed', 'charging')
 
+NOT_STOPPED = 'The old route was cancelled, but the robot did not stop in time: send again.'
 ROUTE_CHANGED = 'The route changed since you reviewed it: review it again'
 DROPPED = 'The robot is no longer running this route (navplan {id}).'
 RESTARTED = 'c2_fleet restarted'
 ALREADY_RUNNING = 'The robot already has a route running: cancel it first.'
 NOT_LOCALIZED = 'The robot is not localized. Relocalize it first.'
 PAUSED = 'The robot is paused: unpause it first.'
+AT_STATION = 'The robot is at a station: release it first.'
 NO_CAMERAS = 'This robot has no cameras.'
+NO_CHARGERS = 'This graph has no Charger pins.'
+NO_FREE_CHARGER = 'No free charger: every charger is in use or booked.'
 NO_POSITION = 'The robot has no position on a map of this route.'
 NO_REST = 'Map switch did not localize, and C2 could not tell which switch the robot was ' \
           'crossing. Relocalize it and send the route again.'
@@ -53,7 +68,7 @@ RUN_SEVERITY = {'errored': 'error', 'rejected': 'error', 'recovering': 'warning'
 
 VIEW_KEYS = ('run_id', 'robot_id', 'graph_id', 'target', 'mode', 'stops', 'legs', 'state',
              'navplan_id', 'waypoint_index', 'waypoint_count', 'message', 'photo',
-             'created_at', 'ended_at')
+             'created_at', 'ended_at', 'priority', 'stop_index', 'wait', 'detour', 'origin')
 
 
 def not_walking(status):
@@ -103,10 +118,17 @@ def plan_ok(reply):
     return reply is not None and bool(reply.get('success'))
 
 
+def here_waypoint(pose):
+    """A one-waypoint route where the robot stands (the robot skips nav2 for it)."""
+    return {'id': 1, 'name': 'here', 'map_id': pose['map'], 'type': 'simple',
+            'pose': {'position': {'x': pose['x'], 'y': pose['y'], 'z': 0.0},
+                     'orientation': yaw_to_quaternion(pose['yaw'])}}
+
+
 class RunExecutor:
 
     def __init__(self, registry, gateway, graphs, collection=None, tokens=None,
-                 sleep=asyncio.sleep, clock=time.time, event_log=None):
+                 sleep=asyncio.sleep, clock=time.time, event_log=None, startup_grace=0.0):
         self._registry = registry
         self._gw = gateway
         self.graphs = graphs
@@ -121,17 +143,28 @@ class RunExecutor:
         self._last_navplan_id = 0
         # EventLog (or None): every run event is also a log entry
         self.event_log = event_log
+        self._index = None       # the last traffic tick's GraphIndex
+        self._held = {}          # key -> robot_id, from the last tick
+        self._moving = set()     # robots C2 is starting a Staging move for
+        self._standoffs = set()  # standoffs already warned about
+        # robot_id -> {ids, at}: a run ended with the robot maybe still in C2's WAITING; ids =
+        # the run's navplans, at = last clear plan. Memory only.
+        self._unwait = {}
+        # No traffic right after a start: robots' first statuses (poses) are not in yet
+        self._grace = startup_grace
+        self._ready_at = 0.0
 
     # -- lifecycle -------------------------------------------------------------
 
     async def load(self):
         """Bind to the running loop; pick up runs a previous c2_fleet left going."""
         self._loop = asyncio.get_running_loop()
+        self._ready_at = self._clock() + self._grace
         if self._col is None:
             return
         for doc in self._col.find({'state': {'$in': list(ACTIVE)}}):
             run = self._from_doc(doc)
-            if run['state'] == 'executing' and run['robot_id'] not in self._active:
+            if run['state'] in ('executing', 'waiting') and run['robot_id'] not in self._active:
                 self._active[run['robot_id']] = run
                 log.info('run %s resumed (navplan %s)', run['run_id'], run['navplan_id'])
             else:
@@ -197,15 +230,18 @@ class RunExecutor:
 
     # -- start ---------------------------------------------------------------------
 
-    async def start(self, robot_id, target_pin_id, mode, photos, expect_stops):
-        """Replan, check, send. The run view (it may already have ended rejected)."""
+    async def start(self, robot_id, target_pin_id, mode, photos, expect_stops, priority=50,
+                    replace=False):
+        """Replan, check, queue, send what traffic allows now. The run view (it may be waiting,
+        or already have ended rejected). replace: cancel the robot's current route once the new
+        one checks out."""
         if mode not in ('to', 'through'):
             raise RunRefused(f'unknown route mode {mode}')
         view = self._robot(robot_id)
         reason = blocker(view, 'navplan')
         if reason:
             raise RunRefused(reason)
-        if robot_id in self._active:
+        if robot_id in self._active and not replace:
             raise RunRefused(ALREADY_RUNNING)
         status = view.get('status') or {}
         if status.get('localization_status') != 'localized':
@@ -215,6 +251,8 @@ class RunExecutor:
             raise RunRefused(reason)
         if status.get('is_paused'):
             raise RunRefused(PAUSED)
+        if status.get('navigation_state') == 'station':
+            raise RunRefused(AT_STATION)
         if photos and not view.get('cameras'):
             raise RunRefused(NO_CAMERAS)
 
@@ -229,33 +267,108 @@ class RunExecutor:
         if photos and (target.get('type') != 'action' or target.get('source') == 'mapping'):
             raise RunRefused(f'{name} is not a route Point of Interest: photos are taken only '
                              'at those.')
+        fp = None
+        if mode == 'to':
+            fp = await asyncio.to_thread(self._footprint, graph, status, plan['stops'])
+        if replace:
+            await self._clear_route(robot_id, name)
         if robot_id in self._active:   # another start won while this one planned
             raise RunRefused(ALREADY_RUNNING)
 
-        run = {
+        run = self._new_run(robot_id, graph, target_pin_id, name, mode, plan,
+                            target_pin_id if photos else None, priority, 'operator', fp)
+        self._active[robot_id] = run
+        self._unwait.pop(robot_id, None)
+        self._save(run)
+        mine = self.traffic_tick(await_robot=robot_id)
+        if mine is not None:
+            await mine
+        return self.view(run)
+
+    async def charge(self, robot_id):
+        """Through the graph to the nearest charger no other robot sits on, holds or is heading to."""
+        view = self._robot(robot_id)
+        reason = blocker(view, 'navplan')
+        if reason:
+            raise RunRefused(reason)
+        graph = self.graphs.active_graph()
+        if not graph:
+            raise RunRefused('no active graph')
+        raw = graph.get('pins') or []
+        chargers = [p for p in raw if p.get('type') == 'charger']
+        if not chargers:
+            raise RunRefused(NO_CHARGERS)
+        me = robot_pose(view.get('status'))
+        if me:
+            for c in chargers:
+                if c['map'] == me['map'] and math.hypot(c['x'] - me['x'], c['y'] - me['y']) < AT_PIN_M:
+                    raise RunRefused(f'The robot is already at {display_name(c, raw)}.')
+        taken = self._chargers_taken(robot_id, graph, chargers)
+        free = [c['id'] for c in chargers if c['id'] not in taken]
+        if not free:
+            raise RunRefused(NO_FREE_CHARGER)
+
+        def best_plan():
+            best = None
+            for cid in free:
+                plan = self._preview(view, cid)[1]['through']
+                if plan['ok'] and (best is None or plan['length_m'] < best[1]['length_m']):
+                    best = (cid, plan)
+            return best
+        best = await asyncio.to_thread(best_plan)
+        if best is None:
+            raise RunRefused(NO_FREE_CHARGER)
+        cid, plan = best
+        return await self.start(robot_id, cid, 'through', False, [s['id'] for s in plan['stops']])
+
+    def _chargers_taken(self, robot_id, graph, chargers):
+        """Charger ids another robot stands on, holds in traffic, or has a run to."""
+        taken = {r['target']['pin_id'] for rid, r in self._active.items() if rid != robot_id}
+        index = traffic.GraphIndex(graph)
+        held = {k for k, rid in self._held.items() if rid != robot_id}
+        others = [robot_pose(v.get('status')) for v in self._registry.snapshot(time.time())
+                  if v['robot_id'] != robot_id and v.get('online')]
+        for c in chargers:
+            if index.key_of_pin(c['id']) in held:
+                taken.add(c['id'])
+            for o in others:
+                if o and o['map'] == c['map'] and math.hypot(o['x'] - c['x'], o['y'] - c['y']) < AT_PIN_M:
+                    taken.add(c['id'])
+        return taken
+
+    def _new_run(self, robot_id, graph, target_pin_id, name, mode, plan, photo_pin_id, priority,
+                 origin, fp):
+        return {
             'run_id': uuid.uuid4().hex, 'robot_id': robot_id, 'graph_id': graph['graph_id'],
             'maps': list(graph['maps']), 'target': {'pin_id': target_pin_id, 'name': name},
             'mode': mode, 'stops': plan['stops'], 'legs': plan['legs'],
             'waypoints': plan['waypoints'],
             'crossings': crossings_of(plan['stops']),
-            'state': 'sending', 'navplan_id': None, 'navplan_ids': [], 'waypoint_index': -1,
+            'state': 'waiting', 'navplan_id': None, 'navplan_ids': [], 'waypoint_index': -1,
             'waypoint_count': len(plan['waypoints']), 'message': '',
-            'photo_pin_id': target_pin_id if photos else None, 'photo': None, 'events': [],
+            'photo_pin_id': photo_pin_id, 'photo': None, 'events': [],
             'created_at': self._clock(), 'ended_at': None, 'saw_switch': False,
             'switch_told': False, 'switch_from': None, 'nav_pose': None, 'seen_paused': False,
             'seen_navplan': False,
+            'priority': priority, 'origin': origin, 'stop_index': 0, 'part_from': 0,
+            'part_to': None, 'wp_stops': [], 'wait': None, 'waited_at': None, 'warned': False,
+            'detour': None, 'footprint': fp, 'foot_index': 0, 'busy': False,
+            'hold_ids': [], 'held_at': None, 'hold_warned': False,
         }
-        self._active[robot_id] = run
-        self._event(run, f'Sending the route to {name}')
-        await self._send(run, plan['waypoints'], 'The robot refused the route', 'rejected')
-        return self.view(run)
+
+    def _footprint(self, graph, status, stops):
+        """Go to: the keys C2 guesses the robot's own path crosses (blocking: off the loop)."""
+        robot = robot_pose(status)
+        if robot is None:
+            return []
+        return traffic.footprint(traffic.GraphIndex(graph), robot, stops, self.graphs.grid_for)
 
     def _next_navplan_id(self):
         # Epoch ms, as the robot expects; never repeats within this process
         self._last_navplan_id = max(int(self._clock() * 1000), self._last_navplan_id + 1)
         return self._last_navplan_id
 
-    async def _send(self, run, waypoints, refused, refused_state):
+    async def _send(self, run, waypoints, end_action, refused, refused_state):
         """Send waypoints as a new navplan of `run`; True when the robot took it."""
         navplan_id = self._next_navplan_id()
         run['navplan_ids'].append(navplan_id)
@@ -264,7 +377,8 @@ class RunExecutor:
                    switch_from=None, nav_pose=None, seen_navplan=False)
         self._save(run)
         reply, message = await self._command(run['robot_id'], 'navplan',
-                                             {'navplan_id': navplan_id, 'waypoints': waypoints})
+                                             {'navplan_id': navplan_id, 'waypoints': waypoints,
+                                              'end_action': end_action})
         if self._over(run):
             # Cancelled while sending: a route the robot took anyway must not drive
             if reply is None or plan_ok(reply):
@@ -317,7 +431,17 @@ class RunExecutor:
                 run['waypoint_count'] = count
             if idx >= 0:
                 self._event(run, f'Waypoint {idx + 1} of {run["waypoint_count"]}')
+            ws = run.get('wp_stops') or []
+            if 1 <= idx <= len(ws):
+                run['stop_index'] = max(run['stop_index'], ws[idx - 1] + 1)
             changed = True
+        if run['mode'] == 'to' and run.get('footprint') and self._index is not None:
+            pose = robot_pose(status)
+            if pose:
+                fi = traffic.foot_progress(self._index, run['footprint'], pose, run['foot_index'])
+                if fi != run['foot_index']:
+                    run['foot_index'] = fi
+                    changed = True
         nav = status.get('navigation_state')
         if nav == 'navigating':
             run['switch_from'] = None
@@ -337,7 +461,7 @@ class RunExecutor:
         final = status.get('current_navplan_status')
         if final in FINAL:
             if final == 'completed':
-                self._arrived(run)
+                self._part_done(run)
             elif final == 'errored' and run['saw_switch']:
                 self._begin_recovery(run)
             else:
@@ -487,15 +611,379 @@ class RunExecutor:
             return
         run['crossings'] = crossings[crossings.index(crossing) + 1:]
         left = len(rest)
-        if await self._send(run, crossing['rest_waypoints'],
-                            'Localized again, but the robot refused the route', 'errored'):
-            self._event(run, f'Localized again; continuing the same route to {goal["name"]} '
-                             f'({left} stop{"" if left == 1 else "s"} left)')
+        # Traffic sends the rest, as the next part of the same run
+        run.update(stop_index=len(run['stops']) - left, part_to=None, wp_stops=[],
+                   state='waiting', wait=None)
+        self._event(run, f'Localized again; continuing the same route to {goal["name"]} '
+                         f'({left} stop{"" if left == 1 else "s"} left)')
+        self._save(run)
+        self._tick_safely()
+
+    # -- traffic -----------------------------------------------------------------------
+
+    def _part_done(self, run):
+        """The robot finished the sent part: wait for the next one, park, or arrive."""
+        last = len(run['stops']) - 1
+        end = run['part_to'] if run['part_to'] is not None else last
+        run['stop_index'] = max(run['stop_index'], end + 1)
+        detour = run.get('detour')
+        if end < last:
+            run.update(state='waiting', part_to=None)
+        elif detour and not detour['parked']:
+            detour['parked'] = True
+            run.update(state='waiting', part_to=None)
+            self._event(run, f'At {run["stops"][-1]["name"]}: giving way to '
+                             f'{", ".join(detour["yielded_to"])}')
+        else:
+            self._arrived(run)
+            return
+        self._save(run)
+        self._tick_safely()
+
+    def _tick_safely(self):
+        try:
+            self.traffic_tick()
+        except Exception:  # noqa: BLE001  the 2 Hz loop retries
+            log.exception('traffic tick failed')
+
+    @staticmethod
+    def _ready(v):
+        """C2 may send this robot (registry view) a navplan now."""
+        st = v.get('status') or {}
+        return bool(v.get('online')) and blocker(v, 'navplan') is None \
+            and st.get('localization_status') == 'localized' and not st.get('is_paused') \
+            and not_walking(st) is None
+
+    def _busy_why(self, v):
+        """Why traffic may not move this robot when it has no run, or None."""
+        st = v.get('status') or {}
+        nav = st.get('navigation_state')
+        if not v.get('online'):
+            return 'offline'
+        if st.get('is_paused'):
+            return 'paused'
+        if nav == 'station':
+            return 'at station'
+        if nav == 'charging':
+            return 'charging'
+        if nav in ('navigating', 'map_switching') and v['robot_id'] not in self._active:
+            return 'driving on its own'
+        return None if self._ready(v) else 'not ready'
+
+    def _robot_snaps(self):
+        out = []
+        for v in self._registry.snapshot(time.time()):
+            st = v.get('status') or {}
+            pose = robot_pose(st)
+            why = self._busy_why(v)
+            out.append({'robot_id': v['robot_id'], 'map': pose['map'] if pose else None,
+                        'x': pose['x'] if pose else None, 'y': pose['y'] if pose else None,
+                        'online': bool(v.get('online')), 'free': why is None, 'why': why})
+        return out
+
+    @staticmethod
+    def _run_snap(run):
+        return {'robot_id': run['robot_id'], 'priority': run['priority'],
+                'created_at': run['created_at'], 'mode': run['mode'], 'stops': run['stops'],
+                'stop_index': run['stop_index'], 'part_to': run['part_to'],
+                'driving': run['state'] != 'waiting' or bool(run.get('busy')),
+                'footprint': run.get('footprint'), 'foot_index': run.get('foot_index') or 0,
+                'detour': run.get('detour')}
+
+    def traffic_tick(self, await_robot=None):
+        """Decide every run's next step and act on it (on the loop). Sends run as tasks, except
+        `await_robot`'s, which comes back as a coroutine for the caller to await."""
+        now = self._clock()
+        if now < self._ready_at:
+            return None
+        graph = self.graphs.active_graph()
+        if not graph:
+            return None
+        index = traffic.GraphIndex(graph)
+        self._index = index
+        for run in list(self._active.values()):
+            if run['state'] == 'waiting' and not run.get('busy') \
+                    and any(s['id'] not in index.pins for s in run['stops']):
+                self._end(run, 'errored', ROUTE_CHANGED)
+        robots = self._robot_snaps()
+        online = {r['robot_id'] for r in robots if r['online']}
+        out = traffic.decide(index, robots, [self._run_snap(r) for r in self._active.values()])
+        self._held = out['held']
+        mine = None
+        for rid, d in out['runs'].items():
+            run = self._active.get(rid)
+            if run is None or run['state'] != 'waiting' or run.get('busy') or rid not in online:
+                continue
+            coro = self._apply(run, d, index, now)
+            if coro is None:
+                if d['kind'] == 'wait' and self._needs_hold(run, now):
+                    # Marked before the task runs, so no second hold is queued meanwhile
+                    run['busy'] = True
+                    run['held_at'] = now
+                    self._spawn(self._hold(run))
+                continue
+            if rid == await_robot:
+                mine = coro
+            else:
+                self._spawn(coro)
+        for move in out['idle_moves']:
+            rid = move['robot_id']
+            if rid in self._active or rid in self._moving:
+                continue
+            self._moving.add(rid)
+            self._spawn(self._start_traffic_run(rid, move['pin_id'], move['for']))
+        self._note_standoffs(out['standoffs'])
+        self._clear_waits(now)
+        return mine
+
+    def _apply(self, run, d, index, now):
+        kind = d['kind']
+        if kind == 'wait':
+            w = {'text': d['text'], 'key': d.get('key'), 'holder': d.get('holder')}
+            if run['wait'] != w:
+                run['wait'] = w
+                if run['waited_at'] is None:
+                    run['waited_at'] = now
+                self._event(run, d['text'])
+                self._save(run)
+            elif not run['warned'] and now - (run['waited_at'] or now) > WAIT_WARN_SEC:
+                run['warned'] = True
+                self._warn(run, f'{d["text"]} for over {int(WAIT_WARN_SEC)} s')
+                self._save(run)
+            return None
+        if kind in ('send', 'send_all'):
+            i, last = run['stop_index'], len(run['stops']) - 1
+            j = d['to_stop'] if kind == 'send' else last
+            if i > last:
+                self._arrived(run)
+                return None
+            wps, wp_stops = traffic.part_waypoints(run['stops'], i, max(i, j))
+            run.update(part_from=i, part_to=max(i, j), wp_stops=wp_stops, wait=None,
+                       waited_at=None, warned=False, state='sending')
+            end_action = traffic.end_action_for(run, max(i, j) == last)
+            first = not run['navplan_ids']
+            if first:
+                self._event(run, f'Sending the route to {run["target"]["name"]}')
+                return self._send(run, wps, end_action, 'The robot refused the route',
+                                  'rejected')
+            return self._send(run, wps, end_action,
+                              'The robot refused the next part of the route', 'errored')
+        if kind == 'detour':
+            f = max(run['stop_index'] - 1, 0)
+            self._reroute(run, run['stops'][:f] + d['stops'])
+            run['wait'] = None
+            self._event(run, f'Taking another way to {run["target"]["name"]}')
             self._save(run)
+            return None
+        if kind == 'yield':
+            prefix = run['stops'][:max(run['stop_index'] - 1, 0)] if run['mode'] != 'to' else []
+            run['detour'] = {'pin_id': d['pin_id'], 'yielded_to': d['yielded_to'],
+                             'parked': False, 'target_id': run['target']['pin_id'],
+                             'mode': run['mode']}
+            if run['mode'] == 'to':
+                run['stop_index'] = 0
+            run.update(mode='through', footprint=None, foot_index=0, wait=None)
+            self._reroute(run, prefix + d['stops'])
+            self._event(run, f'Giving way to {", ".join(d["yielded_to"])}: going to '
+                             f'{index.pins[d["pin_id"]]["name"]}')
+            self._save(run)
+            return None
+        if kind == 'resume':
+            run['busy'] = True
+            return self._resume(run)
+        return None
+
+    # -- hold and clear plans: what the robot shows while C2 holds it ----------------
+
+    def _needs_hold(self, run, now):
+        """A waiting run whose robot sits idle: tell it to wait, so it shows WAITING."""
+        if run['state'] != 'waiting' or run.get('busy'):
+            return False
+        if run.get('held_at') is not None and now - run['held_at'] < HOLD_RETRY_SEC:
+            return False
+        view = self._robot(run['robot_id'])
+        if view is None or not self._ready(view):
+            return False
+        st = view.get('status') or {}
+        return st.get('navigation_state') in HOLD_FROM and robot_pose(st) is not None
+
+    async def _hold(self, run):
+        """Send the hold plan (traffic_tick has marked the run busy)."""
+        try:
+            pose = robot_pose((self._robot(run['robot_id']) or {}).get('status'))
+            if pose is None:
+                return
+            navplan_id = self._next_navplan_id()
+            run.setdefault('hold_ids', []).append(navplan_id)
+            self._save(run)
+            reply, message = await self._command(
+                run['robot_id'], 'navplan',
+                {'navplan_id': navplan_id, 'waypoints': [here_waypoint(pose)],
+                 'end_action': 'wait'})
+            if self._over(run):
+                # Ended while the hold was on its way: clear it like any other wait
+                if plan_ok(reply):
+                    self._note_unwait(run)
+                return
+            if plan_ok(reply):
+                self._event(run, 'Told to wait here')
+                self._save(run)
+            elif not run.get('hold_warned'):
+                run['hold_warned'] = True
+                self._warn(run, f'Could not tell the robot to wait: {message}')
+                self._save(run)
+        finally:
+            run['busy'] = False
+
+    def _note_unwait(self, run):
+        ids = set(run.get('navplan_ids') or []) | set(run.get('hold_ids') or [])
+        if ids:
+            entry = self._unwait.setdefault(run['robot_id'], {'ids': set(), 'at': None})
+            entry['ids'] |= ids
+
+    def _clear_waits(self, now):
+        """Robots left in C2's WAITING with no run: back to IDLE with a same-spot plan."""
+        for rid, entry in list(self._unwait.items()):
+            if rid in self._active or rid in self._moving:
+                del self._unwait[rid]
+                continue
+            view = self._robot(rid)
+            st = (view or {}).get('status') or {}
+            if st.get('current_navplan_id') not in entry['ids']:
+                del self._unwait[rid]
+                continue
+            if st.get('navigation_state') != 'waiting' or not self._ready(view):
+                continue
+            if entry['at'] is not None and now - entry['at'] < HOLD_RETRY_SEC:
+                continue
+            pose = robot_pose(st)
+            if pose is None:
+                continue
+            entry['at'] = now
+            self._spawn(self._clear(rid, entry, pose))
+
+    async def _clear(self, robot_id, entry, pose):
+        navplan_id = self._next_navplan_id()
+        entry['ids'].add(navplan_id)
+        reply, message = await self._command(
+            robot_id, 'navplan', {'navplan_id': navplan_id, 'waypoints': [here_waypoint(pose)],
+                                  'end_action': 'idle'})
+        if plan_ok(reply):
+            if self._unwait.get(robot_id) is entry:
+                del self._unwait[robot_id]
+        else:
+            log.warning('could not clear WAITING on %s: %s', robot_id, message)
+
+    def _reroute(self, run, stops):
+        stops = [{k: s.get(k) for k in STOP_KEYS} for s in stops]
+        run['stops'] = stops
+        run['legs'] = [[a['id'], b['id']] for a, b in zip(stops, stops[1:])
+                       if a['map'] == b['map']]
+        run['crossings'] = crossings_of(stops)
+
+    async def _resume(self, run):
+        """Parked at Staging and clear: replan from here to the original target."""
+        try:
+            det = run['detour']
+            view = self._robot(run['robot_id'])
+            try:
+                graph, pv = await asyncio.to_thread(self._preview, view, det['target_id'])
+            except RunRefused as exc:
+                self._end(run, 'errored', str(exc))
+                return
+            plan = pv[det['mode']]
+            if self._over(run):
+                return
+            if not plan['ok']:
+                self._end(run, 'errored', plan['reason'])
+                return
+            fp = None
+            if det['mode'] == 'to':
+                fp = await asyncio.to_thread(self._footprint, graph, view.get('status'),
+                                             plan['stops'])
+            if self._over(run):
+                return
+            run.update(mode=det['mode'], detour=None, footprint=fp, foot_index=0, stop_index=0,
+                       part_to=None, wp_stops=[])
+            self._reroute(run, plan['stops'])
+            self._event(run, f'Continuing to {run["target"]["name"]}')
+            self._save(run)
+        finally:
+            run['busy'] = False
+
+    async def _start_traffic_run(self, robot_id, pin_id, for_robot):
+        """Move an idle robot that is in the way to a Staging pin, as a run of its own."""
+        try:
+            view = self._robot(robot_id)
+            if robot_id in self._active or blocker(view, 'navplan'):
+                return
+            try:
+                graph, pv = await asyncio.to_thread(self._preview, view, pin_id)
+            except RunRefused as exc:
+                log.warning('no Staging move for %s: %s', robot_id, exc)
+                return
+            plan = pv['through']
+            if not plan['ok'] or robot_id in self._active:
+                log.warning('no Staging move for %s: %s', robot_id, plan.get('reason'))
+                return
+            name = plan['stops'][-1]['name']
+            run = self._new_run(robot_id, graph, pin_id, name, 'through', plan, None, 0,
+                                'traffic', None)
+            self._active[robot_id] = run
+            self._event(run, f'Moved by C2 to {name}: making way for {for_robot}')
+            self._save(run)
+            mine = self.traffic_tick(await_robot=robot_id)
+            if mine is not None:
+                await mine
+        finally:
+            self._moving.discard(robot_id)
+
+    def _note_standoffs(self, cycles):
+        now = {frozenset(c) for c in cycles}
+        for c in now - self._standoffs:
+            names = ' and '.join(sorted(c))
+            for rid in sorted(c):
+                run = self._active.get(rid)
+                if run is not None:
+                    self._warn(run, f'Standoff: {names} wait for each other and no Staging pin '
+                                    'is free. Move one of them by hand.')
+                    break
+        self._standoffs = now
+
+    def _warn(self, run, message):
+        if self.event_log is None:
+            return
+        self.event_log.add(run['robot_id'], 'warning', 'route', message, source='c2',
+                           run_id=run['run_id'], data={'target': run['target']['name'],
+                                                       'state': run['state']},
+                           at=self._clock())
+
+    def traffic_view(self):
+        """Who holds what, from the last tick: {held: [{key, robot_id, pins}]}."""
+        index = self._index
+        held = []
+        for key, rid in sorted(self._held.items()):
+            pins = index.pins_of(key) if index else []
+            held.append({'key': key, 'robot_id': rid, 'pins': pins})
+        return {'held': held}
 
     # -- cancel and photos -------------------------------------------------------------
 
-    async def cancel(self, robot_id):
+    async def _clear_route(self, robot_id, name):
+        """Cancel the robot's route (C2's or its own), then wait until it takes a new one."""
+        nav = lambda: ((self._robot(robot_id) or {}).get('status') or {}).get('navigation_state')
+        if robot_id not in self._active and nav() not in BUSY_NAV:
+            return
+        result = await self.cancel(robot_id, f'Replaced by a new route to {name}.')
+        if not result['success'] and robot_id in self._active:
+            raise RunRefused(f"The current route was not cancelled: {result['message']}")
+        for _ in range(int(REPLACE_SETTLE_SEC / PENDING_POLL_SEC)):
+            if nav() not in BUSY_NAV:
+                return
+            await self._sleep(PENDING_POLL_SEC)
+        raise RunRefused(NOT_STOPPED)
+
+    async def cancel(self, robot_id, why='Cancelled by the operator.'):
         """Stop the robot and end its run. {success, message}.
 
         A run C2 itself is driving (sending, recovering, photos) ends cancelled whatever the
@@ -514,7 +1002,7 @@ class RunExecutor:
         run = self._active.get(robot_id)
         if run is not None:
             if run['state'] != 'executing' or plan_ok(reply):
-                self._end(run, 'cancelled', 'Cancelled by the operator.')
+                self._end(run, 'cancelled', why)
                 return {'success': True, 'message': 'Route cancelled.'}
             self._event(run, f'Cancel asked; the robot answered: {message}')
             self._save(run)
@@ -621,6 +1109,7 @@ class RunExecutor:
         if self._active.get(run['robot_id']) is run:
             del self._active[run['robot_id']]
         self._last[run['robot_id']] = run
+        self._note_unwait(run)
         self._save(run)
 
     def _save(self, run):
@@ -642,6 +1131,13 @@ class RunExecutor:
         run.setdefault('switch_told', False)
         run.setdefault('waypoints', [])
         run.setdefault('seen_navplan', False)
-        for k in ('saw_switch', 'switch_from', 'nav_pose', 'photo', 'photo_pin_id', 'ended_at'):
+        run.setdefault('hold_ids', [])
+        run.setdefault('hold_warned', False)
+        for k in ('saw_switch', 'switch_from', 'nav_pose', 'photo', 'photo_pin_id', 'ended_at',
+                  'part_to', 'wait', 'waited_at', 'detour', 'footprint', 'held_at'):
             run.setdefault(k, None)
+        for k, v in (('priority', 50), ('origin', 'operator'), ('stop_index', 0),
+                     ('part_from', 0), ('wp_stops', []), ('warned', False), ('foot_index', 0)):
+            run.setdefault(k, v)
+        run['busy'] = False
         return run

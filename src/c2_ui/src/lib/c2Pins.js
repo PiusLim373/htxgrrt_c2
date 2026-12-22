@@ -1,7 +1,7 @@
 import { yawToQuaternion } from '../navplan_tester/lib/quat'
 import { degToRad } from './c2Coords'
 
-export const PIN_TYPES = ['action', 'simple', 'home', 'map_switch']
+export const PIN_TYPES = ['action', 'simple', 'home', 'charger', 'staging', 'map_switch']
 
 export const PIN_META = {
   action: {
@@ -11,25 +11,35 @@ export const PIN_META = {
   },
   simple: {
     label: 'Simple Waypoint',
-    hint: 'A place the robot passes through on the way to a Point of Interest or Home.',
-    colorVar: '--pin-simple',
+    hint: 'A place the robot passes through on the way to a Point of Interest, Home or Charger.',
+    colorVar: '--pin-simple-ui',
   },
   home: {
     label: 'Home',
     hint: 'Where the robot returns to. Link it into the route like any other point.',
     colorVar: '--pin-home',
   },
+  charger: {
+    label: 'Charger',
+    hint: 'Where a robot charges. Robots can pass through it, so chargers can sit in a row.',
+    colorVar: '--pin-charger',
+  },
+  staging: {
+    label: 'Staging',
+    hint: 'A spot off the main lanes where a robot can wait or park. C2 sends robots here to give way; routes never pass through it.',
+    colorVar: '--pin-staging',
+  },
   map_switch: {
     label: 'Map Switch',
     hint: 'Where the robot changes map. Pair it with a Map Switch at the same spot on another map of the route.',
-    colorVar: '--pin-simple',
+    colorVar: '--pin-map-switch',
   },
 }
 
 export const POSE_TYPE = 'pose'
 export const POSE_ID = 'relocalize_pose'
 
-export const HEADING_TYPES = new Set(['action', 'home', 'map_switch', POSE_TYPE])
+export const HEADING_TYPES = new Set(['action', 'home', 'charger', 'staging', 'map_switch', POSE_TYPE])
 
 let seq = 0
 const nextId = () => `pin_${Date.now().toString(36)}_${(seq++).toString(36)}`
@@ -74,6 +84,8 @@ export function defaultName(pin, pins = []) {
   // A lone Home is just "Home"; several are numbered like POIs.
   if (pin.type === 'home') return pinsOfType(pins, 'home').length > 1 ? `Home ${n}` : 'Home'
   if (pin.type === 'map_switch') return `Map switch ${n}`
+  if (pin.type === 'staging') return `Staging ${n}`
+  if (pin.type === 'charger') return `Charger ${n}`
   return pin.type === 'action' ? `POI${n}` : `Simple waypoint ${n}`
 }
 
@@ -91,7 +103,7 @@ export function reindexOrder(pins) {
   return pins.map((p) => (p.order === orderById.get(p.id) ? p : { ...p, order: orderById.get(p.id) }))
 }
 
-const WAYPOINT_TYPE = { action: 'poi', simple: 'simple', home: 'home' }
+const WAYPOINT_TYPE = { action: 'poi', simple: 'simple', home: 'home', staging: 'staging', charger: 'charger' }
 
 const poseOf = (p) => ({
   position: { x: p.x, y: p.y, z: 0 },

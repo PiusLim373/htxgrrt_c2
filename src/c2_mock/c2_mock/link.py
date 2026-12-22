@@ -208,9 +208,11 @@ class Link:
             except FutureTimeout:
                 return False, 'no answer from /relocalize'
         if kind == 'navplan':
-            return r.navplan(args['navplan_id'], args['waypoints'])
+            return r.navplan(args['navplan_id'], args['waypoints'], args.get('end_action', ''))
         if kind == 'pause':
             return r.pause(args['paused'])
+        if kind == 'station_release':
+            return r.station_release()
         return r.cancel()
 
     def _photos(self, args):

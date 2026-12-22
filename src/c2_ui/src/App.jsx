@@ -15,7 +15,7 @@ const THEME_KEY = 'theme'
 const MAPS_TAB_KEY = 'htxgrrt.c2.mapsTab'
 
 export default function App() {
-  const { robots } = useFleet()
+  const { robots, traffic } = useFleet()
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark')
   const [page, setPage] = useState(() => {
     const saved = localStorage.getItem(PAGE_KEY)
@@ -49,7 +49,7 @@ export default function App() {
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <Rail page={page} onPage={goPage} />
         <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', padding: 8 }}>
-          {page === 'dashboard' && <Dashboard robots={robots} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
+          {page === 'dashboard' && <Dashboard robots={robots} traffic={traffic} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
           {page === 'maps' && <MapsAndGraphsPage tab={mapsTab} onTab={setMapsTab} homeTick={homeTick} />}
           {page === 'missions' && <MissionsPage />}
           {page === 'fleet' && <FleetPage robots={robots} />}

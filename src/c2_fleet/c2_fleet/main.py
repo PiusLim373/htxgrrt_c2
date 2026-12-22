@@ -22,6 +22,7 @@ from c2_fleet.runs import RunExecutor
 log = logging.getLogger('c2_fleet')
 
 WATCH_PERIOD_SEC = 1.0
+TRAFFIC_PERIOD_SEC = 0.5
 
 
 async def watch_loop(registry, watcher):
@@ -32,6 +33,16 @@ async def watch_loop(registry, watcher):
         except Exception:  # noqa: BLE001  a bad tick must not stop the next
             log.exception('log watch failed')
         await asyncio.sleep(WATCH_PERIOD_SEC)
+
+
+async def traffic_loop(executor):
+    """Traffic decisions twice a second (also run on each part's end and each start)."""
+    while True:
+        try:
+            executor.traffic_tick()
+        except Exception:  # noqa: BLE001  a bad tick must not stop the next
+            log.exception('traffic tick failed')
+        await asyncio.sleep(TRAFFIC_PERIOD_SEC)
 
 
 def create_app(settings, registry=None, gateway=None, active_graph=None, executor=None,
@@ -67,6 +78,7 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
             except Exception as exc:  # noqa: BLE001  start without the saved runs
                 log.warning('runs not loaded from Mongo: %s', exc)
         watching = None
+        trafficking = asyncio.create_task(traffic_loop(executor)) if executor else None
         if event_log is not None:
             try:
                 await asyncio.to_thread(event_log.start)
@@ -80,6 +92,8 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
             gateway.stop()
         if watching:
             watching.cancel()
+        if trafficking:
+            trafficking.cancel()
         if event_log is not None:
             event_log.stop()
         client.close()
@@ -118,7 +132,8 @@ def production_app(settings):
     registry = RobotRegistry(db['robots'], stale_sec=settings.stale_sec, expected_hash=expected_hash)
     gateway = MqttGateway(settings.mqtt_host, settings.mqtt_port, registry)
     graphs = GraphSource(db, settings.maps_dir)
-    executor = RunExecutor(registry, gateway, graphs, collection=db['runs'])
+    executor = RunExecutor(registry, gateway, graphs, collection=db['runs'],
+                           startup_grace=settings.stale_sec)
     return create_app(settings, registry=registry, gateway=gateway, active_graph=active.current,
                       executor=executor, event_log=EventLog(db['logs'], db['settings']),
                       map_label=graphs.map_label)

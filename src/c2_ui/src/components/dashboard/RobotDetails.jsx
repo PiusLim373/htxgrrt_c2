@@ -19,14 +19,21 @@ function RunBlock({ run, reached, navState, navPath, segmentText, mapLabel, robo
   const busy = RUN_TONE[run.state] === 'busy'
   const tone = run.state === 'executing' ? TEXT_TONE.ok : TEXT_TONE[RUN_TONE[run.state]] ?? 'var(--text-h)'
   const stops = run.stops ?? []
-  const done = stopsReached(run, reached)
+  // Stops reached: from the robot's pose here, or as c2_fleet counts them across route parts
+  const done = Math.max(stopsReached(run, reached), Math.min(run.stop_index ?? 0, stops.length))
   const active = busy
+  const waiting = run.state === 'waiting'
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, minWidth: 0 }}>
         <span className="c2-ellipsis" style={{ flex: 1, color: 'var(--text-h)' }}>
-          {run.mode === 'to' ? 'Go to' : 'Through links to'} {run.target?.name}
+          {run.origin === 'traffic' ? 'Moved by C2 to' : run.mode === 'to' ? 'Go to' : 'Through links to'} {run.target?.name}
         </span>
+        {run.priority != null && run.priority !== 50 && (
+          <Hint text="Route priority (0 to 100, default 50)">
+            <span className="val-mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>P{run.priority}</span>
+          </Hint>
+        )}
         {run.state !== 'executing' && (
           <span style={{ color: tone, fontWeight: 600, display: 'inline-flex', alignItems: 'center' }}>
             {busy && <Spinner size={9} />}{run.state}
@@ -48,7 +55,7 @@ function RunBlock({ run, reached, navState, navPath, segmentText, mapLabel, robo
       {run.state === 'recovering' && <Note color={TEXT_TONE.busy}>Map switch did not localize: C2 is relocalizing and resending</Note>}
       {active && run.mode === 'to' && !navPath?.length && <Note>Waiting for the robot's planned path…</Note>}
       {run.message && (run.state === 'errored' || run.state === 'rejected' || !active) && (
-        <Note color={run.state === 'errored' || run.state === 'rejected' ? TEXT_TONE.bad : undefined}>{run.message}</Note>
+        <Note color={run.state === 'errored' || run.state === 'rejected' ? TEXT_TONE.bad : waiting ? TEXT_TONE.warn : undefined}>{run.message}</Note>
       )}
       {run.photo && (
         <Note color={run.photo.state === 'failed' ? TEXT_TONE.bad : run.photo.state === 'done' ? TEXT_TONE.ok : undefined}>
@@ -116,7 +123,7 @@ export function RobotDetails({ d }) {
   const pose = live && d.robot?.position ? d.robot : null
   const locStatus = status?.localization_status ?? ''
   const planStatus = status?.current_navplan_status ?? ''
-  const batt = battery(live, status?.battery_percentage)
+  const batt = battery(live, status?.battery_percentage, status?.navigation_state)
   const alerts = robotAlerts({ live, navState: d.navState, checks: d.checks, mapsOk: fleetRobot.maps_ok })
   const uiAlert = d.uiUrl ? alerts.find((a) => a.fix === 'ui') : null
   // Outline in the badge's colour; grey when the badge has none (offline, unknown)
@@ -137,12 +144,12 @@ export function RobotDetails({ d }) {
             {d.robotMap ? mapLabel(d.robotMap) : live ? 'no map' : 'no status'}
           </span>
           {batt && (
-            <Hint text="Battery">
+            <Hint text={batt.charging ? "Battery, charging" : "Battery"}>
               <span
                 className={batt.tone === 'bad' ? 'val-mono c2-attention' : 'val-mono'}
                 style={{ alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: batt.tone ? TEXT_TONE[batt.tone] : 'var(--text-h)' }}
               >
-                <BatteryIcon size={18} level={batt.level} />{batt.text}
+                <BatteryIcon size={18} level={batt.level} charging={batt.charging} />{batt.text}
               </span>
             </Hint>
           )}
@@ -157,7 +164,7 @@ export function RobotDetails({ d }) {
           <NavBadge live={live} navState={d.navState} />
         </div>
 
-        <RobotControls robot={fleetRobot} busy={d.rowBusy} onPause={d.onPause} onCancel={d.onCancel} />
+        <RobotControls robot={fleetRobot} busy={d.rowBusy} onPause={d.onPause} onCancel={d.onCancel} onRelease={d.onRelease} onCharge={d.onCharge} chargeBlock={d.chargeBlock} />
         {d.rowResult && <Note color={d.rowResult.ok ? TEXT_TONE.ok : TEXT_TONE.bad}>{d.rowResult.message}</Note>}
 
         {alerts.map((a) => <Alert key={a.key} alert={a} d={d} />)}

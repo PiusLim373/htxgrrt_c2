@@ -97,7 +97,7 @@ def line_is_clear(a, b, grid, info, clearance_m=CLEARANCE_M):
 
 
 def curved_path(a, b, grid, info, clearance_m=CLEARANCE_M, max_ratio=MAX_CURVE_RATIO,
-                margin_m=CURVE_MARGIN_M):
+                margin_m=CURVE_MARGIN_M, cell_m=CURVE_CELL_M):
     """Shortest walkable way a -> b (A* on 5 cm cells), at most max_ratio x the straight line.
 
     {len, path} or None. Near either end the clearance asked for shrinks, so a pin close to a
@@ -105,7 +105,7 @@ def curved_path(a, b, grid, info, clearance_m=CLEARANCE_M, max_ratio=MAX_CURVE_R
     """
     straight = math.hypot(b['x'] - a['x'], b['y'] - a['y'])
     limit = straight * max_ratio
-    cell = CURVE_CELL_M
+    cell = cell_m
     x0 = min(a['x'], b['x']) - margin_m
     y0 = min(a['y'], b['y']) - margin_m
     cols = math.ceil((max(a['x'], b['x']) + margin_m - x0) / cell)
@@ -183,11 +183,12 @@ def curved_path(a, b, grid, info, clearance_m=CLEARANCE_M, max_ratio=MAX_CURVE_R
     return None
 
 
-def way_between(a, b, grid, info, max_ratio=MAX_CURVE_RATIO, margin_m=CURVE_MARGIN_M):
+def way_between(a, b, grid, info, max_ratio=MAX_CURVE_RATIO, margin_m=CURVE_MARGIN_M,
+                cell_m=CURVE_CELL_M):
     """The straight line when it is clear, else a curved way; {len, path, curved} or None."""
     if line_is_clear(a, b, grid, info):
         return {'len': math.hypot(b['x'] - a['x'], b['y'] - a['y']),
                 'path': [{'x': a['x'], 'y': a['y']}, {'x': b['x'], 'y': b['y']}],
                 'curved': False}
-    c = curved_path(a, b, grid, info, max_ratio=max_ratio, margin_m=margin_m)
+    c = curved_path(a, b, grid, info, max_ratio=max_ratio, margin_m=margin_m, cell_m=cell_m)
     return {**c, 'curved': True} if c else None

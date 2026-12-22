@@ -5,12 +5,18 @@ import { navBadge } from '../../lib/c2Status'
 // Small pieces shared by the Dashboard's panel and its pin popover.
 
 // busy: wait for it (always with a spinner). idle: a robot free to be sent.
-export const TONE = { ok: '#4ADE80', warn: '#FBBF24', busy: '#A78BFA', bad: '#F87171', idle: '#60A5FA' }
+export const TONE = {
+  ok: '#4ADE80', warn: '#FBBF24', busy: '#A78BFA', bad: '#F87171', idle: '#60A5FA',
+  station: '#F472B6', charging: '#2DD4BF',
+}
 // The same tones for text and lines, which follow the theme.
-export const TEXT_TONE = { ok: 'var(--success)', warn: 'var(--warning)', busy: 'var(--busy)', bad: 'var(--danger)' }
+export const TEXT_TONE = {
+  ok: 'var(--success)', warn: 'var(--warning)', busy: 'var(--busy)', bad: 'var(--danger)',
+  station: 'var(--station)', charging: 'var(--charging)',
+}
 const INK = '#120A1C'
 export const RUN_TONE = {
-  sending: 'busy', executing: 'busy', recovering: 'busy', photos: 'busy',
+  sending: 'busy', executing: 'busy', waiting: 'warn', recovering: 'busy', photos: 'busy',
   completed: 'ok', cancelled: 'warn', errored: 'bad', rejected: 'bad',
 }
 

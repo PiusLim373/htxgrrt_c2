@@ -38,7 +38,7 @@ function MapsPill({ ok }) {
 function RobotCard({ r, onDelete }) {
   const info = r.robot_info ?? {}
   const kind = [info.make, info.model].filter(Boolean).join(' ')
-  const batt = battery(r.online, r.status?.battery_percentage)
+  const batt = battery(r.online, r.status?.battery_percentage, r.status?.navigation_state)
   return (
     <article className="panel" style={{ borderRadius: 8, padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -55,7 +55,7 @@ function RobotCard({ r, onDelete }) {
             title="Battery"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: batt.tone ? TEXT_TONE[batt.tone] : 'var(--text-h)' }}
           >
-            <BatteryIcon size={18} level={batt.level} />{batt.text}
+            <BatteryIcon size={18} level={batt.level} charging={batt.charging} />{batt.text}
           </span>
         )}
         <span style={{ flex: 1 }} />
@@ -73,6 +73,11 @@ function RobotCard({ r, onDelete }) {
         <Field label="Graph">{r.graph_name || '—'}</Field>
         <Field label="Cameras">{r.cameras?.length ? r.cameras.join(', ') : 'None'}</Field>
         <Field label="Last status">{r.online ? 'Live' : ago(r.status_age)}</Field>
+        {r.run?.state === 'waiting' && (
+          <Field label="Route">
+            <span style={{ fontSize: 12.5, color: 'var(--warning)' }}>{r.run.message}</span>
+          </Field>
+        )}
         <Field label="Last handshake">{when(r.handshake_at)}</Field>
         <Field label="Added">{when(r.added_at)}</Field>
       </div>

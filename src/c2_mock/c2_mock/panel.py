@@ -35,6 +35,7 @@ def create_app(robot, link):
         'fall': lambda b: (robot.fall(), _done('robot fell: walking off, paused'))[1],
         'stand_up': lambda b: (robot.stand_up(), _done('robot stood up (still paused)'))[1],
         'fail_goal': lambda b: robot.fail_goal(),
+        'station_release': lambda b: robot.station_release(),
         'lose_localization': lambda b: (robot.lose_localization(),
                                         _done('localization lost'))[1],
         'flag': lambda b: (robot.set_flag(_arg(b, 'name', str), _arg(b, 'on', bool)),

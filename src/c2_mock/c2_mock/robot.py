@@ -7,22 +7,27 @@ import threading
 
 from c2_mock.nav import Follower, Pose2
 from c2_mock.navplan import (
-    arrival_pose, check_waypoints, quat_of, segment_count, switches_map, target_of)
+    already_there, arrival_pose, check_end_action, check_waypoints, quat_of, segment_count,
+    switches_map, target_of)
 
 TICK_HZ = 5
 SUBSTEP = 0.05
 PENDING_SEC = 1.5
 DRAIN_DRIVING = 1.0 / 60
 DRAIN_IDLE = 0.2 / 60
+CHARGE_RATE = 5.0 / 60
 TIME_SCALES = (1, 5)
 FLAGS = ('fail_next_switch', 'relocalize_fails', 'stuck', 'battery_drain')
 
 # localization_manager accepts a relocalize only in these (status) states
 RELOCALIZE_STATES = ('unlocalized', 'idle', 'canceled', 'navigation_failed', 'paused', 'error',
-                     'map_switching')
-WAITING_STATES = ('unlocalized', 'idle', 'canceled', 'navigation_failed')
+                     'map_switching', 'waiting', 'station', 'charging')
+WAITING_STATES = ('unlocalized', 'idle', 'canceled', 'navigation_failed', 'waiting', 'charging')
 # navplan_processor / goaway_yasmin take a plan only in these
-ACCEPTING_STATES = ('idle', 'canceled', 'navigation_failed')
+ACCEPTING_STATES = ('idle', 'canceled', 'navigation_failed', 'waiting', 'charging')
+# The state a finished route lands in, by its end_action
+END_STATES = {'idle': 'idle', 'wait': 'waiting', 'station': 'station', 'charge': 'charging'}
+AT_STATION = 'robot is at a station; release it (/station_release) first'
 
 
 @dataclass
@@ -70,6 +75,8 @@ class Robot:
             self._wp_index = -1
             self._wp_count = 0
             self._plan = None
+            self._end_action = 'idle'
+            self._station = False
             self._follower = None
             self._seg_base = 0
             self._seg_stop = 0
@@ -144,18 +151,19 @@ class Robot:
                 return True, 'Paused: UI cmd_vel drives, nav cmd_vel ignored'
             return True, 'Unpaused: nav cmd_vel drives, UI cmd_vel ignored'
 
-    def navplan(self, navplan_id, waypoints):
+    def navplan(self, navplan_id, waypoints, end_action):
         with self._lock:
-            reason = self._navplan_blocked(waypoints)
+            reason = self._navplan_blocked(waypoints, end_action)
             if reason:
                 return False, reason
             self._plan = list(waypoints)
+            self._end_action = end_action
             self._plan_id = int(navplan_id)
             self._plan_status = 'accepted'
             return True, (f'navplan {navplan_id} accepted ({len(waypoints)} waypoints, '
-                          f'{segment_count(waypoints)} segments)')
+                          f'{segment_count(waypoints)} segments), ends {end_action}')
 
-    def _navplan_blocked(self, waypoints):
+    def _navplan_blocked(self, waypoints, end_action):
         if not waypoints:
             return 'plan has no waypoints'
         if not self._map:
@@ -163,9 +171,22 @@ class Robot:
         if self._loc != 'localized':
             return f"robot is not localized (localization_status '{self._loc}')"
         shown = self._shown_state()
+        if shown == 'station':
+            return AT_STATION
         if shown not in ACCEPTING_STATES or self._plan is not None:
             return f"robot is '{shown}'; cancel the current goal and wait for 'canceled' first"
-        return check_waypoints(waypoints, self._map, self._map_ids)
+        return check_end_action(end_action, waypoints) or \
+            check_waypoints(waypoints, self._map, self._map_ids)
+
+    def station_release(self):
+        """goaway_yasmin's /station_release: free the robot for new routes."""
+        with self._lock:
+            if not self._station:
+                return False, 'not at a station'
+            self._station = False
+            if self._nav == 'station':
+                self._nav = 'idle'
+            return True, 'released from station'
 
     def cancel(self):
         with self._lock:
@@ -238,9 +259,21 @@ class Robot:
 
     def _dispatch(self):
         self._plan_status = 'executing'
-        self._nav = 'navigating'
         self._wp_count = len(self._plan)
+        only = self._plan[0]
+        if len(self._plan) == 1 and not switches_map(only) and already_there(self._pose, only):
+            # goaway_yasmin skips nav2 for a one-waypoint route it already stands at
+            self._wp_index = 0
+            self._finish()
+            return
+        self._nav = 'navigating'
         self._start_segment(0)
+
+    def _finish(self):
+        """The route is done: land in its end_action's state."""
+        self._station = self._end_action == 'station'
+        self._end_plan('completed')
+        self._nav = END_STATES.get(self._end_action, 'idle')
 
     def _drive(self, sim):
         f = self._follower
@@ -260,8 +293,7 @@ class Robot:
             self._loc = 'pending'
             self._job = {'kind': 'switch', 'left': PENDING_SEC, 'msw': stop}
         else:
-            self._end_plan('completed')
-            self._nav = 'idle'
+            self._finish()
 
     def _finish_switch(self, job):
         new_map, x, y, yaw = arrival_pose(self._plan[job['msw']])
@@ -276,8 +308,7 @@ class Robot:
         self._loc = 'localized'
         nxt = job['msw'] + 1
         if nxt >= len(self._plan):
-            self._end_plan('completed')
-            self._nav = 'idle'
+            self._finish()
             return
         self._nav = 'navigating'
         self._start_segment(nxt)
@@ -288,7 +319,11 @@ class Robot:
         """Localization status; the waiting states follow it as goaway_yasmin's do."""
         self._loc = loc
         if self._nav in WAITING_STATES:
-            self._nav = 'idle' if loc == 'localized' else 'unlocalized'
+            if loc != 'localized':
+                self._nav = 'unlocalized'
+            else:
+                # The station hold outlives a localization loss, as in goaway_yasmin
+                self._nav = 'station' if self._station else 'idle'
 
     def tick(self, dt):
         """Advance dt real seconds (scaled by the time scale)."""
@@ -301,6 +336,10 @@ class Robot:
             self._run_job(sim)
 
     def _drain(self, sim):
+        if self._nav == 'charging':
+            # On its charger (paused or not): the battery fills
+            self._battery = min(100.0, self._battery + CHARGE_RATE * sim)
+            return
         if self._flags['battery_drain']:
             driving = self._nav == 'navigating' and not self._paused
             rate = DRAIN_DRIVING if driving else DRAIN_IDLE
@@ -363,5 +402,6 @@ class Robot:
         with self._lock:
             out = self.status(now)
             out['flags'] = dict(self._flags)
+            out['at_station'] = self._station
             out['time_scale'] = self._time_scale
             return out

@@ -4,7 +4,7 @@ import { RobotControls } from './RobotControls'
 import { Hint, NavBadge, Note, RUN_TONE, TEXT_TONE } from './ui'
 
 // A robot that is not the selected one: its name, where it is or goes, its state, Pause and Cancel.
-export function RobotRow({ robot: r, onSelect, mapLabel, onPause, onCancel, busy, result }) {
+export function RobotRow({ robot: r, onSelect, mapLabel, onPause, onCancel, onRelease, onCharge, chargeBlock, busy, result }) {
   const live = Boolean(r.online)
   const mapId = live ? r.status?.current_map_id : null
   const run = r.run
@@ -29,7 +29,7 @@ export function RobotRow({ robot: r, onSelect, mapLabel, onPause, onCancel, busy
           </Hint>
         )}
         <NavBadge live={live} navState={r.status?.navigation_state} />
-        <RobotControls robot={r} busy={busy} onPause={onPause} onCancel={onCancel} compact />
+        <RobotControls robot={r} busy={busy} onPause={onPause} onCancel={onCancel} onRelease={onRelease} onCharge={onCharge} chargeBlock={chargeBlock} compact />
       </div>
       {result && <Note color={result.ok ? TEXT_TONE.ok : TEXT_TONE.bad}>{result.message}</Note>}
     </div>

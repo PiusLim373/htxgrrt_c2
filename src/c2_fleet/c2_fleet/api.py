@@ -59,6 +59,8 @@ class RunBody(BaseModel):
     mode: Literal['to', 'through']
     photos: bool = False
     expect_stops: list[PinId] = Field(max_length=1000)
+    priority: int = Field(50, ge=0, le=100)
+    replace: bool = False
 
 
 class PhotosBody(BaseModel):
@@ -268,6 +270,13 @@ async def pause(robot_id: str, body: Pause, request: Request):
                                 'Pause sent' if body.paused else 'Resume sent')
 
 
+@router.post('/robots/{robot_id}/release')
+async def release(robot_id: str, request: Request):
+    """Free a robot held at a station, so C2 may route and move it again."""
+    return await logged_command(request.app.state, robot_id, 'station_release', {},
+                                'Station release sent')
+
+
 @router.post('/robots/{robot_id}/cancel')
 async def cancel(robot_id: str, request: Request):
     state = request.app.state
@@ -309,7 +318,16 @@ async def start_run(robot_id: str, body: RunBody, request: Request):
     ex = executor_or_503(request.app.state)
     try:
         return await ex.start(robot_id, body.target_pin_id, body.mode, body.photos,
-                              body.expect_stops)
+                              body.expect_stops, priority=body.priority, replace=body.replace)
+    except RunRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post('/robots/{robot_id}/charge', status_code=201)
+async def charge(robot_id: str, request: Request):
+    ex = executor_or_503(request.app.state)
+    try:
+        return await ex.charge(robot_id)
     except RunRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -438,7 +456,9 @@ async def ws(websocket: WebSocket):
     state = websocket.app.state
     try:
         while True:
-            await websocket.send_json({'robots': robot_views(state, time.time())})
+            ex = state.executor
+            await websocket.send_json({'robots': robot_views(state, time.time()),
+                                       'traffic': ex.traffic_view() if ex else {'held': []}})
             await asyncio.sleep(WS_PERIOD_SEC)
     except (WebSocketDisconnect, RuntimeError):
         pass

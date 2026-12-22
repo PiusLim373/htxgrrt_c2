@@ -30,6 +30,28 @@ export function C2PinGlyph({ type, size = 16, unpaired = false }) {
       </svg>
     )
   }
+  if (type === 'charger') {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="9.5" fill={color} stroke="#fff" strokeWidth="1.6" />
+        <path d="M13.5 4.5 L7.5 13 H11.5 L10.5 19.5 L16.5 11 H12.5 Z" fill="#fff" />
+      </svg>
+    )
+  }
+  if (type === 'staging') {
+    return (
+      <svg {...common}>
+        <rect x="3" y="3" width="18" height="18" rx="5" fill={color} stroke="#fff" strokeWidth="1.6" />
+        <text
+          x="12" y="12" fill="#fff" fontSize="12" fontWeight="700"
+          textAnchor="middle" dominantBaseline="central"
+          fontFamily="Inter, system-ui, sans-serif"
+        >
+          S
+        </text>
+      </svg>
+    )
+  }
   if (type === 'map_switch') {
     return (
       <svg {...common}>

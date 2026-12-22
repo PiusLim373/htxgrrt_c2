@@ -142,6 +142,9 @@ def test_first_status_is_only_a_baseline():
     ({'navigation_state': 'error'}, 'navigation', 'error'),
     ({'navigation_state': 'navigation_failed'}, 'navigation', 'warning'),
     ({'navigation_state': 'unlocalized'}, 'navigation', 'warning'),
+    ({'navigation_state': 'waiting'}, 'navigation', 'info'),
+    ({'navigation_state': 'station'}, 'navigation', 'info'),
+    ({'navigation_state': 'charging'}, 'navigation', 'info'),
     ({'localization_status': 'localization_lost'}, 'localization', 'warning'),
     ({'localization_status': 'failed'}, 'localization', 'error'),
     ({'is_paused': True}, 'navigation', 'info'),
@@ -243,3 +246,15 @@ def test_registry_calls_every_listener():
     r.on_status('go2_01', {}, 1.0)
     r.on_connection('go2_01', 'online')
     assert seen == ['a', 'b', 'c']
+
+
+@pytest.mark.parametrize('state, text', [
+    ('waiting', 'Waiting for its path'),
+    ('station', 'At a station (C2 leaves it until released)'),
+    ('charging', 'Charging'),
+])
+def test_nav_text_new_states(state, text):
+    w, rec = watcher()
+    w.on_status('go2_01', status(), 1.0)
+    w.on_status('go2_01', status(navigation_state=state), 2.0)
+    assert rec.messages() == [text]

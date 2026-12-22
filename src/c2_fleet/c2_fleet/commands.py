@@ -1,10 +1,11 @@
 """Robot commands: when C2 may send one, and how long it waits for the robot's answer.
 
-Stopping a robot (pause, cancel) is never blocked by out-of-date maps; anything that uses the
-maps (relocalize, a route, photos at a pin) is.
+Stopping a robot (pause, cancel) or releasing it from a station is never blocked by
+out-of-date maps; anything that uses the maps (relocalize, a route, photos at a pin) is.
 """
 
-TIMEOUTS = {'relocalize': 70, 'navplan': 25, 'pause': 8, 'cancel': 8, 'photos': 20}
+TIMEOUTS = {'relocalize': 70, 'navplan': 25, 'pause': 8, 'cancel': 8, 'photos': 20,
+            'station_release': 8}
 USES_MAPS = ('relocalize', 'navplan', 'photos')
 MAPS_OUT_OF_DATE = 'Maps out of date: restart the robot stack'
 

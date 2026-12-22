@@ -45,7 +45,8 @@ class FakeGateway:
 
 
 def test_timeouts():
-    assert TIMEOUTS == {'relocalize': 70, 'navplan': 25, 'pause': 8, 'cancel': 8, 'photos': 20}
+    assert TIMEOUTS == {'relocalize': 70, 'navplan': 25, 'pause': 8, 'cancel': 8, 'photos': 20,
+                        'station_release': 8}
 
 
 @pytest.mark.parametrize('v, kind, reason', [
@@ -61,7 +62,7 @@ def test_blocker_cases(v, kind, reason):
     assert blocker(v, kind) == reason
 
 
-@pytest.mark.parametrize('kind', ['pause', 'cancel'])
+@pytest.mark.parametrize('kind', ['pause', 'cancel', 'station_release'])
 def test_stop_commands_ignore_maps(kind):
     assert blocker(view(maps_ok=False), kind) is None
 
@@ -117,6 +118,15 @@ def test_pause_allowed_when_maps_out_of_date(make_client):
         assert c.post('/robots/go2_01/pause', json={'paused': True}).status_code == 200
         assert c.post('/robots/go2_01/cancel').status_code == 200
     assert [k for _, k, _, _ in gw.calls] == ['pause', 'cancel']
+
+
+def test_release_route_sends_command(make_client):
+    gw = FakeGateway(reply={'success': True, 'message': 'released from station'})
+    with make_client(gw, maps_ok=False) as c:
+        res = c.post('/robots/go2_01/release')
+    assert res.status_code == 200
+    assert res.json() == {'success': True, 'message': 'released from station'}
+    assert gw.calls == [('go2_01', 'station_release', {}, 8)]
 
 
 def test_relocalize_map_not_in_active_graph(make_client):

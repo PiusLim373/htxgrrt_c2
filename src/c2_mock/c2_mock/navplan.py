@@ -5,6 +5,11 @@ import math
 from c2_mock.nav import Target
 
 MAP_SWITCH = 'map_switch'
+CHARGER = 'charger'
+END_ACTIONS = ('idle', 'wait', 'station', 'charge')
+# goaway_yasmin's tolerances for skipping a route the robot already stands at
+XY_TOLERANCE_M = 0.25
+YAW_TOLERANCE_RAD = 0.25
 
 
 def yaw_of(q):
@@ -75,6 +80,26 @@ def check_waypoints(waypoints, current_map, map_ids):
                     f"{_label(waypoints[i + 1].get('map_id'))}")
         cur = new_map
     return None
+
+
+def check_end_action(end_action, waypoints):
+    """Why end_action is not valid for these waypoints, or None."""
+    if not end_action:
+        return f"plan has no end_action (one of {', '.join(END_ACTIONS)})"
+    if end_action not in END_ACTIONS:
+        return f"unknown end_action '{end_action}' (one of {', '.join(END_ACTIONS)})"
+    if end_action == 'charge' and waypoints[-1].get('type') != CHARGER:
+        return 'end_action charge needs the last waypoint to be a charger'
+    return None
+
+
+def already_there(pose2, wp):
+    """True when the robot (Pose2) stands within goaway's tolerance of wp's pose."""
+    x, y = _xy(wp.get('pose'))
+    if math.hypot(x - pose2.x, y - pose2.y) > XY_TOLERANCE_M:
+        return False
+    d = (yaw_of(_quat(wp.get('pose'))) - pose2.yaw + math.pi) % (2.0 * math.pi) - math.pi
+    return abs(d) <= YAW_TOLERANCE_RAD
 
 
 def segment_count(waypoints):

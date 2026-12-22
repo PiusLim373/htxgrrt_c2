@@ -6,7 +6,7 @@ it: {id, type, map, x, y, yaw, headingSet, label, order, pair (switches), source
 
 import math
 
-HEADING_TYPES = ('action', 'home', 'map_switch', 'pose')
+HEADING_TYPES = ('action', 'home', 'map_switch', 'pose', 'staging', 'charger')
 MATCH_TOL_M = 0.05
 MATCH_TOL_RAD = 0.05
 
@@ -33,6 +33,10 @@ def default_name(pin, pins):
         return f'Home {n}' if len(pins_of_type(pins, 'home')) > 1 else 'Home'
     if t == 'map_switch':
         return f'Map switch {n}'
+    if t == 'staging':
+        return f'Staging {n}'
+    if t == 'charger':
+        return f'Charger {n}'
     return f'POI{n}' if t == 'action' else f'Simple waypoint {n}'
 
 
@@ -59,6 +63,21 @@ def partner_of(pins, pin):
             and p['map'] != pin['map']:
         return p
     return None
+
+
+def pin_key(pins, pin):
+    """Traffic resource of a pin: a switch pair is one resource."""
+    other = partner_of(pins, pin)
+    if other:
+        a, b = sorted((pin['id'], other['id']))
+        return f'p:{a}+{b}'
+    return f'p:{pin["id"]}'
+
+
+def link_key(a_id, b_id):
+    """Traffic resource of a link, either direction."""
+    a, b = sorted((a_id, b_id))
+    return f'l:{a}|{b}'
 
 
 def saved_frame(alignments, from_map, to_map):

@@ -1064,7 +1064,7 @@ export function GraphEditor({ graphId = null, onClose }) {
 
   const drawCombined = (ctx, toScreen) => {
     drawMapsOnto(ctx, toScreen, frames, combinedBase, images, byId, colorOf)
-    drawGraphLayer(ctx, toScreen, { points: combinedPins, links: combinedLinks, selectedKey: null, pending: null, plan: null, accent })
+    drawGraphLayer(ctx, toScreen, { points: combinedPins, links: combinedLinks, selectedKey: null, pending: null, accent })
   }
 
   const [sliding, setSliding] = useState(false)
@@ -1432,7 +1432,6 @@ export function GraphEditor({ graphId = null, onClose }) {
                   links: mapLinks,
                   selectedKey: selectedLink,
                   pending: from && hover?.map === m ? { from, to: hover } : null,
-                  plan: null,
                   accent,
                 })
                 return (

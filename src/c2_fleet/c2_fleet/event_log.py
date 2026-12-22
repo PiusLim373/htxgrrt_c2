@@ -207,7 +207,8 @@ NAV_TEXT = {
     'initializing': 'Starting up', 'idle': 'Idle', 'navigating': 'Navigating',
     'error': 'Navigation error', 'unlocalized': 'Not localized', 'canceled': 'Route cancelled',
     'paused': 'Paused', 'navigation_failed': 'Could not reach the goal',
-    'map_switching': 'Switching map',
+    'map_switching': 'Switching map', 'waiting': 'Waiting for its path',
+    'station': 'At a station (C2 leaves it until released)', 'charging': 'Charging',
 }
 NAV_SEVERITY = {'error': 'error', 'navigation_failed': 'warning', 'unlocalized': 'warning'}
 LOC = {

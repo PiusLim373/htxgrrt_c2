@@ -11,13 +11,17 @@ import math
 
 from c2_fleet.geometry import clearance_at, way_between
 from c2_fleet.pins import (
-    display_name, display_number, effective_yaw, pair_problem, partner_of, yaw_to_quaternion)
+    display_name, display_number, effective_yaw, link_key, pair_problem, partner_of, pin_key,
+    yaw_to_quaternion)
 
 ROBOT_LEG = {'max_ratio': 3, 'margin_m': 3}
-DESTINATION_TYPES = ('action', 'home')
+DESTINATION_TYPES = ('action', 'home', 'staging', 'charger')
+# A robot this close to a pin is at it
+AT_PIN_M = 0.5
 PIN_LABELS = {'action': 'Point of Interest', 'simple': 'Simple Waypoint', 'home': 'Home',
-              'map_switch': 'Map Switch'}
-WAYPOINT_TYPE = {'action': 'poi', 'simple': 'simple', 'home': 'home'}
+              'map_switch': 'Map Switch', 'staging': 'Staging', 'charger': 'Charger'}
+WAYPOINT_TYPE = {'action': 'poi', 'simple': 'simple', 'home': 'home', 'staging': 'staging',
+                 'charger': 'charger'}
 FIX = ' Fix it in the graph editor.'
 INF = math.inf
 
@@ -89,6 +93,70 @@ def where_it_breaks(nodes, adj, dist, goal, pins, map_label):
     return out + FIX
 
 
+def _adjacency(pins, links, nodes):
+    """id -> [(id, metres)] over same-map links; a switch pair costs nothing."""
+    adj = {k: [] for k in nodes}
+    for lk in links:
+        ia, _, ib = lk.partition('|')
+        a, b = nodes.get(ia), nodes.get(ib)
+        if not a or not b or a['map'] != b['map']:
+            continue
+        length = math.hypot(b['x'] - a['x'], b['y'] - a['y'])
+        adj[a['id']].append((b['id'], length))
+        adj[b['id']].append((a['id'], length))
+    for p in pins:
+        other = partner_of(pins, p)
+        if other:
+            adj[p['id']].append((other['id'], 0))
+    return adj
+
+
+def _dijkstra(nodes, adj, start_id, goal_id, blocked=frozenset(), key_of=None):
+    """(dist, prev). A Staging pin is never passed through, only started from or reached.
+    `blocked` holds traffic keys (key_of(id) for pins, link_key for links) to keep out of."""
+    dist = {k: INF for k in nodes}
+    prev = {}
+    done = set()
+    dist[start_id] = 0
+    while True:
+        u = None
+        for k, d in dist.items():
+            if k not in done and d < INF and (u is None or d < dist[u]):
+                u = k
+        if u is None or u == goal_id:
+            break
+        done.add(u)
+        if u != start_id and nodes[u]['type'] == 'staging':
+            continue
+        for v, w in adj[u]:
+            if blocked and (key_of(v) in blocked or (
+                    nodes[u]['map'] == nodes[v]['map'] and link_key(u, v) in blocked)):
+                continue
+            if dist[u] + w < dist[v]:
+                dist[v] = dist[u] + w
+                prev[v] = u
+    return dist, prev
+
+
+def graph_path(pins, links, from_id, to_id, blocked=frozenset()):
+    """Shortest way between two pins over the graph, keeping out of `blocked` traffic keys.
+    {stops, length_m} or None."""
+    nodes = {p['id']: {**p, 'name': display_name(p, pins)} for p in pins}
+    if from_id not in nodes or to_id not in nodes:
+        return None
+    by_id = {p['id']: p for p in pins}
+    dist, prev = _dijkstra(nodes, _adjacency(pins, links, nodes), from_id, to_id, blocked,
+                           lambda k: pin_key(pins, by_id[k]))
+    if dist[to_id] == INF:
+        return None
+    stops = []
+    k = to_id
+    while k is not None:
+        stops.insert(0, nodes[k])
+        k = prev.get(k)
+    return {'stops': stops, 'length_m': dist[to_id]}
+
+
 def plan_route(pins, links, robot, target_id, grid_for, map_label=lambda m: m):
     """Dijkstra over the graph; a switch pair costs nothing, so the robot changes map wherever
     the shortest way goes. {ok, reason} or {ok, stops, entry, length_m, robot_leg, legs}."""
@@ -121,36 +189,8 @@ def plan_route(pins, links, robot, target_id, grid_for, map_label=lambda m: m):
                                        'is. Add a Simple waypoint near the robot in the graph '
                                        'editor.'}
 
-    adj = {k: [] for k in nodes}
-    for lk in links:
-        ia, _, ib = lk.partition('|')
-        a, b = nodes.get(ia), nodes.get(ib)
-        if not a or not b or a['map'] != b['map']:
-            continue
-        length = math.hypot(b['x'] - a['x'], b['y'] - a['y'])
-        adj[a['id']].append((b['id'], length))
-        adj[b['id']].append((a['id'], length))
-    for p in pins:
-        other = partner_of(pins, p)
-        if other:
-            adj[p['id']].append((other['id'], 0))
-
-    dist = {k: INF for k in nodes}
-    prev = {}
-    done = set()
-    dist[entry['id']] = 0
-    while True:
-        u = None
-        for k, d in dist.items():
-            if k not in done and d < INF and (u is None or d < dist[u]):
-                u = k
-        if u is None or u == goal['id']:
-            break
-        done.add(u)
-        for v, w in adj[u]:
-            if dist[u] + w < dist[v]:
-                dist[v] = dist[u] + w
-                prev[v] = u
+    adj = _adjacency(pins, links, nodes)
+    dist, prev = _dijkstra(nodes, adj, entry['id'], goal['id'])
 
     if dist[goal['id']] == INF:
         return {'ok': False, 'entry': entry,
@@ -181,7 +221,7 @@ def dest_reason(target, at, grid_for, map_label):
         return f'{target["name"]} is on a wall or in unmapped space. Move it in the graph editor.'
     if not at:
         return 'The robot is not localized on any map. Relocalize it first.'
-    if target['map'] == at['map'] and math.hypot(at['x'] - target['x'], at['y'] - target['y']) < 0.5:
+    if target['map'] == at['map'] and math.hypot(at['x'] - target['x'], at['y'] - target['y']) < AT_PIN_M:
         return f'The robot is already at {target["name"]}.'
     return None
 

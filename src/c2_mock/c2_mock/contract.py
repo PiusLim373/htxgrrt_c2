@@ -97,7 +97,7 @@ def reply_topic(robot_id):
     return f'{TOPIC_PREFIX}/{robot_id}/reply'
 
 
-KINDS = ('relocalize', 'navplan', 'pause', 'cancel', 'photos')
+KINDS = ('relocalize', 'navplan', 'pause', 'cancel', 'photos', 'station_release')
 REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 PHOTO_PATH_PREFIX = '/api/fleet/photos/'
 
@@ -128,6 +128,8 @@ def _check_args(kind, args):
         wps = args.get('waypoints')
         if not isinstance(wps, list) or not wps or not all(isinstance(w, dict) for w in wps):
             raise ValueError('waypoints must be a non-empty list of objects')
+        if not isinstance(args.get('end_action', ''), str):
+            raise ValueError('end_action must be a string')
     elif kind == 'pause':
         if not isinstance(args.get('paused'), bool):
             raise ValueError('paused must be true or false')

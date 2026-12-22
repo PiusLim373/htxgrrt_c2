@@ -18,3 +18,9 @@ test('a Home keeps the name it was given', () => {
   const pins = [home('h1', 0, 'Charger A'), home('h2', 1)]
   assert.deepEqual(pins.map((p) => displayName(p, pins)), ['Charger A', 'Home 2'])
 })
+
+test('Chargers are numbered like POIs', () => {
+  const ch = (id, order) => ({ id, type: 'charger', order, label: '', x: 0, y: 0 })
+  const pins = [ch('c1', 0), ch('c2', 1)]
+  assert.deepEqual(pins.map((p) => displayName(p, pins)), ['Charger 1', 'Charger 2'])
+})

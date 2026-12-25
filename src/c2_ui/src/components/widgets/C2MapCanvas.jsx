@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useThemeTick } from '../../hooks/useThemeTick'
 import { screenToWorld, worldToScreen } from '../../lib/c2Coords'
-import { drawNameChip, drawRobotMarker, robotMarkerReach } from '../../lib/c2GraphDraw'
+import { drawNameChip, drawRobotMarker, drawWarnSign, robotMarkerReach } from '../../lib/c2GraphDraw'
 import { pickAt } from '../../lib/c2Pick'
 import { displayName, displayNumber, effectiveYaw, HEADING_TYPES } from '../../lib/c2Pins'
 import { StandingIcon } from '../ui/Icons'
@@ -42,7 +42,7 @@ function readColors() {
 }
 
 export function C2MapCanvas({
-  info, image, pins, selectedId, placingType, editable = true, view, robot, robotName = null, robotColor = null,
+  info, image, pins, selectedId, placingType, editable = true, view, robot, robotName = null, robotColor = null, robotWarn = false,
   onViewChange, onPlace, onSelect, onMovePin, onSetYaw, onRename, onHover, onSizeChange,
   drawUnder, onEmptyClick, showNames = true, blink = false,
   // robots: [{ id, position }] in this view's world frame, clickable when onSelectRobot is set;
@@ -361,13 +361,14 @@ export function C2MapCanvas({
       const radius = robotRadius(scale / info.resolution)
       drawRobotMarker(ctx, at, (shownRobot.yaw ?? 0) - rot, radius, robotColor ?? c.robot)
       drawNameChip(ctx, at.x, at.y - robotMarkerReach(radius), robotName, true, robotColor ?? c.robot)
+      if (robotWarn) drawWarnSign(ctx, at, radius)
     }
 
     const selected = pins.find((p) => p.id === selectedId)
     if (editable && selected && !selected.locked && HEADING_TYPES.has(selected.type)) {
       drawRotateHandle(ctx, toScreen(selected.x, selected.y), (effectiveYaw(selected) ?? 0) - rot, selected.type === 'pose' ? c.pose : c.accent)
     }
-  }, [size, info, image, view, rot, pins, selectedId, hoverId, shownRobot, robotName, robotColor, editable, toScreen, themeTick, drawUnder, showNames])
+  }, [size, info, image, view, rot, pins, selectedId, hoverId, shownRobot, robotName, robotColor, robotWarn, editable, toScreen, themeTick, drawUnder, showNames])
 
   return (
     <div ref={wrapRef} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>

@@ -3,7 +3,8 @@
     <photos_dir>/<graph_id>/<pin_id>_<camera>.<jpg|png>
     <photos_dir>/<graph_id>/index.json   {pin_id: {takenAt, snapshots: [file, ...]}}
 
-c2_fleet is the only writer. A new set for a pin replaces its old files.
+Missions keep theirs the same way, under <mission_id>/<shot_N or incident_N>. c2_fleet is the only
+writer. A new set for a pin replaces its old files.
 """
 
 import base64
@@ -87,8 +88,16 @@ def _decode(frames, pin_id):
     return out
 
 
-def save_set(photos_dir, graph_id, pin_id, frames, now):
-    """Store one pin's photos, replacing its old set. The file names; ValueError when bad."""
+def _taken_at(entry):
+    try:
+        return datetime.fromisoformat(entry['takenAt'].replace('Z', '+00:00')).timestamp()
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return 0.0
+
+
+def save_set(photos_dir, graph_id, pin_id, frames, now, newer_only=False):
+    """Store one pin's photos, replacing its old set. The file names; ValueError when bad.
+    newer_only: photos that arrive late don't replace ones taken after them."""
     if not safe_id(graph_id) or not safe_id(pin_id):
         raise ValueError('bad graph or pin id')
     files = _decode(frames, pin_id)
@@ -101,6 +110,8 @@ def save_set(photos_dir, graph_id, pin_id, frames, now):
                 index = {}
         except (OSError, ValueError):
             index = {}
+        if newer_only and _taken_at(index.get(pin_id)) > now:
+            return []
         old = (index.get(pin_id) or {}).get('snapshots') or []
         names = [name for name, _ in files]
         for name, raw in files:

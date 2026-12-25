@@ -45,6 +45,7 @@ def create_app(robot, link):
                                   _done(f"battery set to {int(b['pct'])} %"))[1],
         'time_scale': lambda b: (robot.set_time_scale(_arg(b, 'scale', int)),
                                  _done(f"time scale {b['scale']}x"))[1],
+        'anomaly': lambda b: link.anomaly(_arg(b, 'kind', str)),
         'network_lost': lambda b: (link.network_lost(),
                                    _done('network lost: C2 shows it offline within seconds, '
                                          'the broker drops the link after its keepalive'))[1],

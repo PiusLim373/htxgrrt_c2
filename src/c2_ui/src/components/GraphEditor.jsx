@@ -6,6 +6,9 @@ import { C2PointsWidget } from './widgets/C2PointsWidget'
 import { C2PinPopover } from './widgets/C2PinPopover'
 import { C2PoiHoverCard, C2PoiViewer } from './widgets/C2PoiPhotos'
 import { WarningModal } from './ui/WarningModal'
+import { ConfirmModal } from './ui/Modal'
+import { api } from '../lib/api'
+import { pinUsers, workflowList } from '../lib/wfCheck'
 import { degToRad, fitView, screenToWorld, worldToScreen } from '../lib/c2Coords'
 import { isBarePrefix, newestFirst, todayPrefix } from '../lib/dates'
 import {
@@ -510,12 +513,22 @@ export function GraphEditor({ graphId = null, onClose }) {
     setFocusMap(null)
   }, [editGraph])
 
+  // Workflows that send robots to a point: deleting it asks first. The graph still decides.
+  const [workflows, setWorkflows] = useState(NONE)
+  useEffect(() => {
+    const read = () => api('/api/c2/workflows').then(setWorkflows).catch(() => {})
+    read()
+    window.addEventListener('focus', read)
+    return () => window.removeEventListener('focus', read)
+  }, [])
+
   // Asks first, in the dashboard's own warning dialog: it cannot be undone.
   const [askRemove, setAskRemove] = useState(null)
   const requestRemoveMap = useCallback((name) => {
     const count = pinsRef.current.filter((p) => p.map === name && p.source !== 'mapping').length
-    setAskRemove({ name, count })
-  }, [])
+    const users = pinUsers(workflows, openId, pinsRef.current.filter((p) => p.map === name).map((p) => p.id))
+    setAskRemove({ name, count, users })
+  }, [workflows, openId])
 
   const removeMap = useCallback((name) => {
     setAskRemove(null)
@@ -591,6 +604,14 @@ export function GraphEditor({ graphId = null, onClose }) {
     setSelectedId((cur) => (cur === id ? null : cur))
     setRenaming((cur) => (cur?.id === id ? null : cur))
   }, [mutate, editGraph])
+
+  const [askPin, setAskPin] = useState(null)
+  const requestRemovePin = useCallback((id) => {
+    const pin = pinsRef.current.find((p) => p.id === id)
+    const users = pinUsers(workflows, openId, [id])
+    if (pin && users.length) setAskPin({ id, name: displayName(pin, pinsRef.current), users })
+    else removePin(id)
+  }, [workflows, openId, removePin])
 
   const pairSwitch = useCallback((id, otherId) => {
     mutate(null, (prev) => linkPair(prev, id, otherId, rotations, alignments))
@@ -751,12 +772,12 @@ export function GraphEditor({ graphId = null, onClose }) {
       else if (mod && key === 'z') { e.preventDefault(); undo() }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && editable && selected) {
         e.preventDefault()
-        removePin(selected.id)
+        if (!askPin) requestRemovePin(selected.id)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [entry, clearTools, undo, redo, removePin, editable, selected, dirty, saveNow])
+  }, [entry, clearTools, undo, redo, requestRemovePin, askPin, editable, selected, dirty, saveNow])
 
   // -- POI photos (expanded map) -------------------------------------------
   const [viewerId, setViewerId] = useState(null)
@@ -1271,9 +1292,18 @@ export function GraphEditor({ graphId = null, onClose }) {
         open={Boolean(askRemove)}
         heading="REMOVE MAP"
         title={askRemove ? `Remove ${label(askRemove.name)} from ${entry.name}` : ''}
-        body={askRemove ? `Its ${askRemove.count} point${askRemove.count === 1 ? '' : 's'} and their links go too, once you save.` : ''}
+        body={askRemove ? `Its ${askRemove.count} point${askRemove.count === 1 ? '' : 's'} and their links go too, once you save.${askRemove.users.length ? ` Used by ${workflowList(askRemove.users)}: those skills will ask for a new waypoint.` : ''}` : ''}
         onConfirm={() => removeMap(askRemove.name)}
         onCancel={() => setAskRemove(null)}
+      />
+      <ConfirmModal
+        open={Boolean(askPin)}
+        title="WAYPOINT IN USE"
+        danger
+        confirmLabel="Delete anyway"
+        body={askPin ? `${askPin.name} is used by ${workflowList(askPin.users)}. If you delete it and save, ${askPin.users.length === 1 ? 'that workflow' : 'those workflows'} will ask for a new waypoint.` : ''}
+        onCancel={() => setAskPin(null)}
+        onConfirm={() => { removePin(askPin.id); setAskPin(null) }}
       />
 
       <div className="panel flex flex-col" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
@@ -1841,7 +1871,7 @@ export function GraphEditor({ graphId = null, onClose }) {
             linkCount={links.length}
             onToggleLinkMode={() => { setLinkMode((on) => !on); setLinkStart(null); setPlacingType(null) }}
             onSelect={selectFromList}
-            onRemove={removePin}
+            onRemove={requestRemovePin}
             onChange={updatePin}
             onHide={toggleSidebar}
             switchPartners={partners}
@@ -1871,7 +1901,7 @@ export function GraphEditor({ graphId = null, onClose }) {
                 onType={(t) => setPinType(popPin.id, t)}
                 onLink={(c) => pairSwitch(popPin.id, c.id)}
                 onUnlink={() => unpairSwitch(popPin.id)}
-                onDelete={() => removePin(popPin.id)}
+                onDelete={() => requestRemovePin(popPin.id)}
                 onClose={() => setSelectedId(null)}
               />
             )}

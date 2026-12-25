@@ -1,12 +1,14 @@
 import base64
 import json
 import time
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 from c2_fleet.config import Settings
 from c2_fleet.main import create_app
+from c2_fleet.missions import MissionEngine
 from c2_fleet.photos import MAX_UPLOAD_BYTES, PhotoTokens, save_set
 from c2_fleet.registry import RobotRegistry
 from c2_fleet.runs import RunExecutor
@@ -120,3 +122,93 @@ def test_manual_photos_route(mongo_db, tmp_path):
         rig.status(graph_maps_hash='old')
         r = client.post(f'/robots/{ROBOT}/photos', json={'graph_id': 'g1', 'pin_id': 'p2'})
         assert r.status_code == 409
+
+
+# -- a mission's photos, now or long after --------------------------------------------------------
+
+MID = 'm_' + '1' * 32
+
+
+@pytest.fixture
+def late(mongo_db, tmp_path):
+    """(post(key, ip=, **body), photos dir, mission doc) for a robot whose mission has ended."""
+    mongo_db['missions'].drop()
+    rig = Rig(mongo_db, tmp_path, cameras=['front'])
+    mongo_db['missions'].insert_one({
+        '_id': MID, 'mission_id': MID, 'state': 'completed', 'robot_id': ROBOT, 'graph_id': 'g1',
+        'seq': 9, 'uploaded': [], 'rev': 1})
+    eng = MissionEngine(rig.registry, rig.gw, rig.ex, lambda _w: None,
+                        collection=mongo_db['missions'])
+    out = tmp_path / 'photos'
+    app = create_app(Settings(photos_dir=str(out)), registry=rig.registry, gateway=rig.gw,
+                     executor=rig.ex, missions=eng)
+    poi = next(p for p in rig.graphs.active_graph()['pins'] if p['id'] == 'p2')
+    with TestClient(app) as client:
+        def post(key, ip='10.0.0.5', mission=MID, **over):
+            body = {'frames': [frame('front', JPEG)], 'at': 1000.0, 'sent_at': 1000.0,
+                    'pose': {'map': poi['map'], 'x': poi['x'], 'y': poi['y']}, **over}
+            return client.post(f'/missions/{mission}/photos/{key}', json=body,
+                               headers={'x-forwarded-for': ip})
+        post.client = client
+        yield post, out, lambda: mongo_db['missions'].find_one({'_id': MID})
+    mongo_db['missions'].drop()
+
+
+def taken(out, folder, key):
+    return json.loads((out / folder / 'index.json').read_text())[key]['takenAt']
+
+
+def test_late_photos_go_to_the_mission_and_the_poi(late):
+    post, out, doc = late
+    for _ in range(2):          # its answer got lost: the robot sends them again
+        assert post('shot_1').status_code == 200
+    assert (out / MID / 'shot_1_front.jpg').exists() and (out / 'g1' / 'p2_front.jpg').exists()
+    assert doc()['uploaded'] == ['shot_1']
+    assert post('incident_1', pose=None).status_code == 200
+    assert doc()['uploaded'] == ['shot_1', 'incident_1']
+
+
+def test_newer_poi_photos_stay(late):
+    post, out, _doc = late
+    save_set(out, 'g1', 'p2', [frame('rear', PNG, 'png')], time.time() - 60)
+    assert post('shot_1', at=0.0, sent_at=3600.0).status_code == 200    # taken an hour ago
+    assert (out / 'g1' / 'p2_rear.png').exists() and not (out / 'g1' / 'p2_front.jpg').exists()
+    assert (out / MID / 'shot_1_front.jpg').exists()
+    assert post('shot_2', at=3590.0, sent_at=3600.0).status_code == 200
+    assert (out / 'g1' / 'p2_front.jpg').exists() and not (out / 'g1' / 'p2_rear.png').exists()
+
+
+def test_the_time_comes_from_the_mission_record(late, mongo_db):
+    """C2 has already put that right for a robot with a wrong clock."""
+    post, out, _doc = late
+    then = time.time() - 3600
+    mongo_db['missions'].update_one({'_id': MID}, {'$set': {
+        'shots': [{'key': 'shot_1', 'at': then}],
+        'anomalies': [{'n': 1, 'at': then + 60, 'image': 'incident_1'}]}})
+    assert post('shot_1', at=5e9, sent_at=1000.0).status_code == 200
+    assert post('incident_1', at=5e9, sent_at=1000.0).status_code == 200
+    for key, at in (('shot_1', then), ('incident_1', then + 60)):
+        took = datetime.fromisoformat(taken(out, MID, key).replace('Z', '+00:00')).timestamp()
+        assert abs(took - at) < 1.1
+
+
+def test_a_robot_at_a_new_ip_can_be_accepted_there(late):
+    post, _out, doc = late
+    assert post('shot_1', ip='10.0.0.77').status_code == 403
+    client = post.client
+    assert [(p['ip'], p['robot_id'], p['kind']) for p in client.get('/pending').json()] == [
+        ('10.0.0.77', ROBOT, 'ip_changed')]
+    assert client.post(f'/robots/{ROBOT}/accept-ip').json()['ip'] == '10.0.0.77'
+    assert post('shot_1', ip='10.0.0.77').status_code == 200 and doc()['uploaded'] == ['shot_1']
+
+
+def test_bad_mission_uploads(late):
+    post, out, doc = late
+    assert post('shot_1', ip='10.0.0.9').status_code == 403
+    assert post('shot_1', mission='m_nope').status_code == 404
+    for key in ('x', 'shot_', 'shot_1.jpg', 'index'):
+        assert post(key).status_code == 400
+    assert post('shot_1', frames=[]).status_code == 400
+    assert post('shot_1', at='x').status_code == 400
+    assert post('shot_1', frames=['x' * (MAX_UPLOAD_BYTES + 1)]).status_code == 413
+    assert doc()['uploaded'] == [] and not out.exists()

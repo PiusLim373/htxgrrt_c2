@@ -22,6 +22,7 @@
   button { background:#2a313b; color:var(--text); border:1px solid var(--line); border-radius:6px;
            padding:6px 12px; font:inherit; cursor:pointer; }
   button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
   button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
   .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#2a313b; }
   .badge.ok { background:rgba(76,195,138,.2); color:var(--ok); }
@@ -47,6 +48,10 @@
       <h2>Status</h2>
       <dl id="status"></dl>
     </section>
+    <section>
+      <h2>Mission on the robot</h2>
+      <dl id="mission"></dl>
+    </section>
   </div>
   <div>
     <section>
@@ -67,6 +72,10 @@
         <button data-flag="fail_next_switch">Next map switch fails</button>
         <button data-flag="relocalize_fails">Relocalize fails</button>
         <button data-flag="stuck">Stuck</button>
+      </div>
+      <div class="row"><span class="label">Video analytics</span>
+        <button class="vaBtn" data-act="anomaly" data-body='{"kind":"intrusion"}'>Intrusion</button>
+        <button class="vaBtn" data-act="anomaly" data-body='{"kind":"fire"}'>Fire</button>
       </div>
       <div class="row"><span class="label">Battery</span>
         <button data-flag="battery_drain">Drain</button>
@@ -124,6 +133,7 @@ function render({ robot: s, link }) {
 
   const p = s.pose.position
   const idx = s.navplan_waypoint_index
+  const va = s.va ?? []   // a mock started before video analytics sends none
   const rows = [
     ['Navigation', s.navigation_state],
     ['Localization', s.localization_status],
@@ -134,16 +144,31 @@ function render({ robot: s, link }) {
     ['Battery', `${s.battery_percentage} %`],
     ['Navplan', s.current_navplan_id ? `${s.current_navplan_id} ${s.current_navplan_status}` : '-'],
     ['Waypoint', idx >= 0 ? `${idx + 1} of ${s.navplan_waypoint_count}` : '-'],
+    ['Video analytics', va.length ? `on: ${va.join(', ')}` : 'off'],
+    ['Sound', s.sound ? `${s.sound.clip} (${s.sound.play})` : 'off'],
     ['C2 status', s.c2_status],
     ['Maps hash', s.graph_maps_hash ? s.graph_maps_hash.slice(0, 12) : '-'],
     ['Time scale', `${s.time_scale}x`],
   ]
   document.getElementById('status').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${esc(v)}</dd>`).join('')
 
+  const m = link.mission
+  const mrows = !m ? [['Mission', 'none']] : [
+    ['Mission', m.label],
+    ['State', m.state],
+    ['Skill', m.step || '-'],
+    ['Skills done', m.done],
+    ['Note', m.note || '-'],
+    ['Not at C2 yet', `${m.unsent} event${m.unsent === 1 ? '' : 's'}, ${m.photos} photo set${m.photos === 1 ? '' : 's'}`],
+  ]
+  document.getElementById('mission').innerHTML = mrows.map(([k, v]) => `<dt>${k}</dt><dd class="mono">${esc(v)}</dd>`).join('')
+
   document.getElementById('pauseBtn').textContent = s.is_paused ? 'Unpause' : 'Pause'
   document.getElementById('fallBtn').textContent = s.walking_enabled ? 'Fall' : 'Stand up'
   // As the robot UI: release works paused or not, while the station hold is set
   document.getElementById('releaseBtn').disabled = !s.at_station
+  // An anomaly is only reported while the analytics look for it
+  document.querySelectorAll('.vaBtn').forEach((b) => { b.disabled = !va.includes(JSON.parse(b.dataset.body).kind) })
   document.querySelectorAll('[data-flag]').forEach((b) => b.classList.toggle('on', !!s.flags[b.dataset.flag]))
   document.querySelectorAll('[data-scale]').forEach((b) => b.classList.toggle('on', Number(b.dataset.scale) === s.time_scale))
 
@@ -153,13 +178,15 @@ function render({ robot: s, link }) {
 }
 
 async function refresh() {
+  let state
   try {
-    const r = await fetch('/api/state')
-    render(await r.json())
+    state = await (await fetch('/api/state')).json()
   } catch (e) {
     document.getElementById('c2link').textContent = 'mock not reachable'
     document.getElementById('c2link').className = 'badge bad'
+    return
   }
+  render(state)
 }
 
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () =>

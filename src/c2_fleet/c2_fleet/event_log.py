@@ -23,7 +23,7 @@ log = logging.getLogger('c2_fleet.event_log')
 
 SEVERITIES = ('info', 'warning', 'error')
 KINDS = ('connection', 'fleet', 'navigation', 'localization', 'robot', 'battery', 'maps',
-         'route', 'command', 'photos')
+         'route', 'command', 'photos', 'mission')
 DEFAULT_RETENTION_DAYS = 90
 MAX_RETENTION_DAYS = 3650
 SETTINGS_ID = 'logs'
@@ -49,6 +49,7 @@ def entry_view(doc):
             'robot_id': doc.get('robot_id'), 'severity': doc.get('severity'),
             'kind': doc.get('kind'), 'message': doc.get('message', ''),
             'source': doc.get('source', 'robot'), 'run_id': doc.get('run_id'),
+            'mission_id': doc.get('mission_id'),
             'data': doc.get('data')}
 
 
@@ -93,7 +94,7 @@ class EventLog:
     # -- writing ---------------------------------------------------------------
 
     def add(self, robot_id, severity, kind, message, source='robot', run_id=None, data=None,
-            at=None):
+            at=None, mission_id=None):
         """Never raises: a log that cannot be written must not break what it logs."""
         at = self._clock() if at is None else at
         doc = {'at': at, 'at_dt': datetime.fromtimestamp(at, tz=timezone.utc),
@@ -101,6 +102,8 @@ class EventLog:
                'kind': kind, 'message': message, 'source': source}
         if run_id:
             doc['run_id'] = run_id
+        if mission_id:
+            doc['mission_id'] = mission_id
         if data:
             doc['data'] = data
         log.debug('%s %s %s: %s', robot_id, severity, kind, message)
@@ -154,7 +157,7 @@ class EventLog:
     # -- reading -------------------------------------------------------------------
 
     def query(self, robots=None, since=None, until=None, severities=None, kinds=None,
-              text=None, run_id=None, before=None, after=None, limit=200):
+              text=None, run_id=None, mission_id=None, before=None, after=None, limit=200):
         """{entries (newest first), next}: next is the cursor for older entries, or None.
 
         before: entries older than that cursor. after: entries newer than it (live updates).
@@ -172,6 +175,8 @@ class EventLog:
             q['kind'] = {'$in': list(kinds)}
         if run_id:
             q['run_id'] = run_id
+        if mission_id:
+            q['mission_id'] = mission_id
         if text:
             q['message'] = {'$regex': re.escape(text), '$options': 'i'}
         at = {}

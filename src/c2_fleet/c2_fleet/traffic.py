@@ -167,6 +167,9 @@ def end_action_for(run, last_part):
     kind = run['stops'][-1].get('type')
     if kind == 'charger':
         return 'charge'
+    if run.get('origin') == 'mission':
+        # Its next skill follows; C2 clears the wait when the mission ends
+        return 'wait'
     if kind == 'staging':
         return 'idle'
     return 'station'

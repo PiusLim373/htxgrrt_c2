@@ -7,7 +7,7 @@ export const MAP_ID_RE = new RegExp(`^${MAP_ID_SRC}$`)
 export const GRAPH_ID_RE = /^g_[a-z0-9]{1,32}$/
 // Mapping points carry their map (poi_3@<map_id>), since one graph spans several maps.
 const PIN_ID_SRC = `pin_[a-z0-9_]{1,64}|poi_\\d{1,9}(?:@${MAP_ID_SRC})?`
-const PIN_ID_RE = new RegExp(`^(?:${PIN_ID_SRC})$`)
+export const PIN_ID_RE = new RegExp(`^(?:${PIN_ID_SRC})$`)
 const NAME_RE = /^[A-Za-z0-9_]{1,128}$/
 const PIN_TYPES = new Set(['action', 'simple', 'home', 'charger', 'staging', 'map_switch'])
 const MAX_PINS = 2000
@@ -122,7 +122,8 @@ export function toApi(doc) {
 
 // settings: Mongo collection holding { _id: 'active_graph', graph_id } (c2_fleet reads it).
 // store: the map store, so a graph only names maps C2 has.
-export function graphsRouter(graphs, { settings, store } = {}) {
+// missions: c2_fleet's; the graph can't change under one that is still going.
+export function graphsRouter(graphs, { settings, store, missions } = {}) {
   const router = express.Router()
   router.use(express.json({ limit: '2mb' }))
   const activeId = async () => (await settings?.findOne({ _id: 'active_graph' }))?.graph_id ?? null
@@ -145,6 +146,12 @@ export function graphsRouter(graphs, { settings, store } = {}) {
     try {
       const doc = await graphs.findOne({ _id: id, deletedAt: null }, { projection: { name: 1 } })
       if (!doc) return res.status(404).json({ error: 'unknown graph' })
+      if (missions && await activeId() !== id) {
+        const live = await missions.countDocuments({ state: { $in: ['queued', 'running', 'paused'] } })
+        if (live) {
+          return res.status(409).json({ error: `${live} mission${live === 1 ? ' is' : 's are'} still queued, running or paused on the active graph: finish or cancel ${live === 1 ? 'it' : 'them'} first` })
+        }
+      }
       await settings.updateOne({ _id: 'active_graph' }, { $set: { graph_id: id } }, { upsert: true })
       res.json({ graph_id: id, name: doc.name })
     } catch (err) {

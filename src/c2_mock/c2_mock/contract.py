@@ -2,6 +2,7 @@
 
     htxgrrt/v1/<robot_id>/cmd/<kind>   {"request_id", ...args}   (C2 -> robot)
     htxgrrt/v1/<robot_id>/reply        {"request_id", "success", "message", ...}
+    htxgrrt/v1/<robot_id>/mission      what its mission is at, until C2 confirms it
 """
 
 import base64
@@ -20,9 +21,11 @@ def handshake_url(ip, port):
     return f'http://{ip}:{port}/api/fleet/handshake'
 
 
-def handshake_body(robot_id, robot_info, graph_maps_hash, ui_port, rosbridge_port, cameras=()):
+def handshake_body(robot_id, robot_info, graph_maps_hash, ui_port, rosbridge_port, cameras=(),
+                   skills=()):
     return {'robot_id': robot_id, 'robot_info': robot_info, 'graph_maps_hash': graph_maps_hash,
-            'ui_port': ui_port, 'rosbridge_port': rosbridge_port, 'cameras': sorted(cameras)}
+            'ui_port': ui_port, 'rosbridge_port': rosbridge_port, 'cameras': sorted(cameras),
+            'skills': sorted(skills)}
 
 
 @dataclass
@@ -57,6 +60,10 @@ def parse_handshake_reply(data):
 class C2Refused(Exception):
     """C2 answered 4xx (e.g. robot not registered); str() is C2's reason."""
 
+    def __init__(self, reason='', code=None):
+        super().__init__(reason)
+        self.code = code
+
 
 def post_json(url, body, timeout):
     """
@@ -78,7 +85,7 @@ def post_json(url, body, timeout):
         except (ValueError, AttributeError):
             detail = None
         reason = detail if isinstance(detail, str) and detail else f'HTTP {exc.code}'
-        raise C2Refused(reason) from exc
+        raise C2Refused(reason, exc.code) from exc
 
 
 def status_topic(robot_id):
@@ -97,7 +104,14 @@ def reply_topic(robot_id):
     return f'{TOPIC_PREFIX}/{robot_id}/reply'
 
 
-KINDS = ('relocalize', 'navplan', 'pause', 'cancel', 'photos', 'station_release')
+def mission_topic(robot_id):
+    return f'{TOPIC_PREFIX}/{robot_id}/mission'
+
+
+KINDS = ('relocalize', 'navplan', 'pause', 'cancel', 'photos', 'station_release', 'mission',
+         'mission_ack')
+MISSION_OPS = ('start', 'have', 'pause', 'resume', 'cancel', 'leg_over')
+RETRY_CODES = (403, 408, 429)   # 403: C2 has not accepted the robot's new address yet
 REQUEST_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 PHOTO_PATH_PREFIX = '/api/fleet/photos/'
 
@@ -130,9 +144,21 @@ def _check_args(kind, args):
             raise ValueError('waypoints must be a non-empty list of objects')
         if not isinstance(args.get('end_action', ''), str):
             raise ValueError('end_action must be a string')
+        leg = args.get('mission')
+        if leg is not None and not (
+                isinstance(leg, dict) and isinstance(leg.get('mission_id'), str)
+                and isinstance(leg.get('visit'), int) and isinstance(leg.get('last'), bool)):
+            raise ValueError('mission must be {mission_id, visit, last}')
     elif kind == 'pause':
         if not isinstance(args.get('paused'), bool):
             raise ValueError('paused must be true or false')
+    elif kind in ('mission', 'mission_ack'):
+        if not isinstance(args.get('mission_id'), str) or not args['mission_id']:
+            raise ValueError('mission_id must be a non-empty string')
+        if kind == 'mission_ack':
+            _number(args, 'seq')
+        elif args.get('op') not in MISSION_OPS:
+            raise ValueError(f'op must be one of {MISSION_OPS}')
     elif kind == 'photos':
         path = args.get('upload_path')
         if not isinstance(path, str) or not path.startswith(PHOTO_PATH_PREFIX):
@@ -187,3 +213,14 @@ def photo_body(frames):
     """Build the JSON upload body for (camera key, format, bytes) frames."""
     return {'frames': [{'camera': key, 'format': fmt, 'data': base64.b64encode(data).decode()}
                        for key, fmt, data in frames]}
+
+
+def upload_result(post, url, frames, at, pose, now, timeout):
+    """Send one photo set of a mission: 'saved', 'refused' (never again) or 'retry'."""
+    try:
+        post(url, {**photo_body(frames), 'at': at, 'pose': pose, 'sent_at': now}, timeout)
+    except C2Refused as exc:
+        return 'retry' if exc.code in RETRY_CODES else 'refused'
+    except (OSError, ValueError):
+        return 'retry'
+    return 'saved'

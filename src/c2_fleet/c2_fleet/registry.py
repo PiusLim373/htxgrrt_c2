@@ -11,9 +11,10 @@ Called from the MQTT thread and the event loop, hence the lock.
 import threading
 
 PENDING_TTL_SEC = 10.0
+MOVED_TTL_SEC = 90.0       # photo uploads, which show a new IP too, are up to a minute apart
 NOT_REGISTERED = 'not registered in C2'
 STORED = ('robot_info', 'ip', 'ui_port', 'rosbridge_port', 'added_at', 'handshake_at',
-          'graph_id', 'graph_name', 'cameras')
+          'graph_id', 'graph_name', 'cameras', 'skills')
 
 
 class RobotRegistry:
@@ -77,6 +78,15 @@ class RobotRegistry:
                                  'reason': reason}
             return False, reason
 
+    def moved(self, robot_id, ip, now):
+        """A registered robot sent photos from another IP: offer that one, like a handshake would."""
+        with self._lock:
+            e = self._robots.get(robot_id)
+            info = e and (e['robot_info'], e['ui_port'], e['rosbridge_port'], now, e['cameras'])
+        if info and ip and not self.check(robot_id, ip, *info)[0]:
+            with self._lock:
+                self._pending[ip]['moved'] = True
+
     def pending(self, now, ip=None):
         with self._lock:
             self._prune(now)
@@ -124,12 +134,12 @@ class RobotRegistry:
     # -- a registered robot's handshake and status ---------------------------
 
     def handshake(self, robot_id, robot_info, ip, ui_port, rosbridge_port, now,
-                  graph_id=None, graph_name=None, cameras=()):
+                  graph_id=None, graph_name=None, cameras=(), skills=()):
         with self._lock:
             e = self._robots[robot_id]
             e.update(robot_info=robot_info, ip=ip, ui_port=ui_port, rosbridge_port=rosbridge_port,
                      handshake_at=now, graph_id=graph_id, graph_name=graph_name,
-                     cameras=list(cameras))
+                     cameras=list(cameras), skills=list(skills))
             self._save(e)
 
     def on_status(self, robot_id, status, now):
@@ -168,7 +178,8 @@ class RobotRegistry:
         return self._expected_hash() if self._expected_hash else None
 
     def _prune(self, now):
-        for ip in [ip for ip, p in self._pending.items() if now - p['last_seen'] > PENDING_TTL_SEC]:
+        for ip in [ip for ip, p in self._pending.items() 
+                   if now - p['last_seen'] > (MOVED_TTL_SEC if p.get('moved') else PENDING_TTL_SEC)]:
             del self._pending[ip]
 
     def _save(self, e):
@@ -180,7 +191,7 @@ class RobotRegistry:
     def _new_entry(robot_id):
         return {'robot_id': robot_id, 'robot_info': {}, 'ip': None, 'ui_port': None,
                 'rosbridge_port': None, 'added_at': None, 'handshake_at': None,
-                'graph_id': None, 'graph_name': None, 'cameras': [], 'status': None,
+                'graph_id': None, 'graph_name': None, 'cameras': [], 'skills': [], 'status': None,
                 'status_at': None,
                 'connection': None}
 
@@ -204,6 +215,7 @@ class RobotRegistry:
             'graph_id': e['graph_id'],
             'graph_name': e['graph_name'],
             'cameras': list(e['cameras'] or []),
+            'skills': list(e['skills'] or []),
             'online': age is not None and age < self._stale,
             'status_age': age,
             'connection': e['connection'],

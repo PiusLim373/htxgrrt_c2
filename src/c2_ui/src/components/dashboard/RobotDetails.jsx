@@ -1,12 +1,12 @@
 import { Fragment, useState } from 'react'
 import { degFromYaw } from '../../navplan_tester/lib/quat'
-import { battery, navBadge, robotAlerts } from '../../lib/c2Status'
+import { returnLine, battery, navBadge, robotAlerts } from '../../lib/c2Status'
 import { stopsReached } from '../../lib/c2Steps'
 import { C2PinGlyph } from '../ui/C2PinGlyph'
-import { BatteryIcon, CameraIcon, ChevronIcon, ExternalIcon, MapPinIcon, MapsIcon, RelocalizeIcon, StandingIcon } from '../ui/Icons'
+import { BatteryIcon, CameraIcon, ChevronIcon, ExternalIcon, FlagIcon, MapPinIcon, MapsIcon, RelocalizeIcon, StandingIcon } from '../ui/Icons'
 import { RelocalizeSteps } from './RelocalizeSteps'
 import { RobotControls } from './RobotControls'
-import { DetailRow, Hint, NavBadge, Note, Reading, RUN_TONE, Spinner, TEXT_TONE, TONE } from './ui'
+import { DetailRow, Hint, NavBadge, Note, Reading, RobotWarn, RUN_TONE, Spinner, TEXT_TONE, TONE } from './ui'
 
 // The selected robot's card: pose and state, Pause and Cancel, what stops a route, its run, and
 // its own actions. Routes are sent from a pin on the map; c2_fleet plans and runs them.
@@ -27,7 +27,7 @@ function RunBlock({ run, reached, navState, navPath, segmentText, mapLabel, robo
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, minWidth: 0 }}>
         <span className="c2-ellipsis" style={{ flex: 1, color: 'var(--text-h)' }}>
-          {run.origin === 'traffic' ? 'Moved by C2 to' : run.mode === 'to' ? 'Go to' : 'Through links to'} {run.target?.name}
+          {run.origin === 'traffic' ? 'Moved by C2 to' : run.origin === 'return' ? 'Returning to' : run.mode === 'to' ? 'Go to' : 'Through links to'} {run.target?.name}
         </span>
         {run.priority != null && run.priority !== 50 && (
           <Hint text="Route priority (0 to 100, default 50)">
@@ -161,6 +161,7 @@ export function RobotDetails({ d }) {
             <Reading label="Y" value={pose?.position.y.toFixed(2)} unit="m" />
             <Reading label="YAW" value={pose ? `${Math.round(degFromYaw(pose.yaw)) % 360}°` : null} />
           </div>
+          <RobotWarn warnings={d.warnings} size={18} />
           <NavBadge live={live} navState={d.navState} />
         </div>
 
@@ -169,12 +170,25 @@ export function RobotDetails({ d }) {
 
         {alerts.map((a) => <Alert key={a.key} alert={a} d={d} />)}
 
+        {fleetRobot.mission && (
+          <button className="ms-on-robot" title="Open the mission" onClick={() => d.onOpenMission(fleetRobot.mission.mission_id)}>
+            <FlagIcon size={14} style={{ flexShrink: 0, color: fleetRobot.mission.need ? TEXT_TONE.warn : 'var(--accent-bright)' }} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span className="c2-ellipsis" style={{ display: 'block', color: 'var(--text-h)', fontWeight: 600 }}>{fleetRobot.mission.label}</span>
+              <span className="c2-ellipsis" style={{ display: 'block', fontSize: 11, color: fleetRobot.mission.need ? TEXT_TONE.warn : 'var(--text-dim)' }}>
+                {fleetRobot.mission.need ? 'Request Intervention' : fleetRobot.mission.state === 'paused' ? 'Paused' : fleetRobot.mission.step}
+              </span>
+            </span>
+            <span className="val-mono" style={{ fontSize: 10, color: 'var(--text-dim)' }}>{fleetRobot.mission.done}/{fleetRobot.mission.total}</span>
+          </button>
+        )}
         {d.run && (
           <RunBlock
             run={d.run} reached={d.reached} navState={d.navState} navPath={d.navPath}
             segmentText={d.segmentText} mapLabel={mapLabel} robotMap={d.robotMap}
           />
         )}
+        {!d.running && returnLine(fleetRobot) && <Note>{returnLine(fleetRobot)}</Note>}
         {!d.run && d.running && <Note>A route is running.</Note>}
         {d.photoJob && (
           <Note color={d.photoJob.phase === 'failed' ? TEXT_TONE.bad : d.photoJob.phase === 'done' ? TEXT_TONE.ok : undefined}>

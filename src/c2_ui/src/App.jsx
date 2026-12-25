@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Dashboard } from './components/Dashboard'
 import { Clock } from './components/shell/Clock'
 import { MapsAndGraphsPage } from './components/maps/MapsAndGraphsPage'
@@ -6,16 +6,16 @@ import { PAGES, Rail } from './components/shell/Rail'
 import { SettingsPage } from './components/settings/SettingsPage'
 import { FleetPage } from './components/fleet/FleetPage'
 import { LogsPage } from './components/logs/LogsPage'
-import { MissionsPage } from './components/missions/MissionsPage'
+import { MissionAlerts } from './components/shell/MissionAlerts'
+import { HubPage } from './components/missions/HubPage'
 import { useFleet } from './services/fleet'
 import { confirmLeave } from './lib/leaveGuard'
 
 const PAGE_KEY = 'htxgrrt.c2.page'
 const THEME_KEY = 'theme'
-const MAPS_TAB_KEY = 'htxgrrt.c2.mapsTab'
 
 export default function App() {
-  const { robots, traffic } = useFleet()
+  const { robots, traffic, missions } = useFleet()
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark')
   const [page, setPage] = useState(() => {
     const saved = localStorage.getItem(PAGE_KEY)
@@ -29,9 +29,17 @@ export default function App() {
   useEffect(() => { localStorage.setItem(PAGE_KEY, page) }, [page])
   // Clicking the page you are on takes it back to its start (e.g. out of an editor to the managers)
   const [homeTick, setHomeTick] = useState(0)
-  const goPage = (p) => confirmLeave(() => { if (p === page) setHomeTick((t) => t + 1); else setPage(p) })
-  const [mapsTab, setMapsTab] = useState(() => (localStorage.getItem(MAPS_TAB_KEY) === 'maps' ? 'maps' : 'graphs'))
-  useEffect(() => { localStorage.setItem(MAPS_TAB_KEY, mapsTab) }, [mapsTab])
+  const [mapsTab, setMapsTab] = useState(null)
+  // The Workflows page's section, and the mission it shows
+  const [hub, setHub] = useState({ section: null, opened: null })
+  const goPage = (p) => confirmLeave(() => {
+    if (p !== page) { setPage(p); return }
+    setHomeTick((t) => t + 1)
+    setMapsTab(null)
+    setHub({ section: null, opened: null })
+  })
+  const openMission = useCallback((id) => confirmLeave(() => { setHub({ section: 'missions', opened: { id } }); setPage('missions') }), [])
+  const onMissions = page === 'missions' && hub.section === 'missions'
 
   return (
     <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -47,16 +55,17 @@ export default function App() {
         <Clock />
       </header>
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-        <Rail page={page} onPage={goPage} />
+        <Rail page={page} onPage={goPage} badges={{ missions: missions.filter((m) => m.need).length }} />
         <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', padding: 8 }}>
-          {page === 'dashboard' && <Dashboard robots={robots} traffic={traffic} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
+          {page === 'dashboard' && <Dashboard robots={robots} traffic={traffic} onOpenMission={openMission} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
           {page === 'maps' && <MapsAndGraphsPage tab={mapsTab} onTab={setMapsTab} homeTick={homeTick} />}
-          {page === 'missions' && <MissionsPage />}
+          {page === 'missions' && <HubPage {...hub} onSection={(section) => confirmLeave(() => setHub({ section, opened: null }))} onOpenMission={openMission} missions={missions} robots={robots} />}
           {page === 'fleet' && <FleetPage robots={robots} />}
-          {page === 'logs' && <LogsPage robots={robots} />}
+          {page === 'logs' && <LogsPage robots={robots} missions={missions} onOpenMission={openMission} />}
           {page === 'settings' && <SettingsPage theme={theme} onTheme={setTheme} />}
         </main>
       </div>
+      <MissionAlerts missions={missions} onOpen={openMission} showNeeds={!onMissions} />
     </div>
   )
 }

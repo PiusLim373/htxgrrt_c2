@@ -6,7 +6,6 @@ import { usePlanPreview } from '../hooks/usePlanPreview'
 import { ZoomControls, ScaleBar, CoordReadout } from './ui/C2MapControls'
 import { C2MapCanvas } from './widgets/C2MapCanvas'
 import { C2PoiHoverCard, C2PoiViewer } from './widgets/C2PoiPhotos'
-import { WarningModal } from './ui/WarningModal'
 import { centreOn, degToRad, fitView, quaternionToYaw, worldToPixel, worldToScreen } from '../lib/c2Coords'
 import { POSE_ID, POSE_TYPE, displayName, displayNumber, withMapPoints } from '../lib/c2Pins'
 import { applyFrame, framesOnto, linksFromKeys, partnerOf } from '../lib/c2Graph'
@@ -25,10 +24,10 @@ import { SendPopover } from './dashboard/SendPopover'
 import { MapTools } from './dashboard/MapTools'
 import { MapTag, ViewMenu } from './ui/ViewMenu'
 import { StandingIcon } from './ui/Icons'
-import { NavBadge, TEXT_TONE, TONE } from './dashboard/ui'
-import { navBadge } from '../lib/c2Status'
-import { initialView, othersOnto } from '../lib/c2View'
-import { localizationCheck, readyChecks, sendBlocker } from '../lib/c2Steps'
+import { NavBadge, RobotWarn, TEXT_TONE, TONE } from './dashboard/ui'
+import { navBadge, robotWarnings } from '../lib/c2Status'
+import { openingView, othersOnto, savedView, saveView } from '../lib/c2View'
+import { robotChecks, sendBlocker } from '../lib/c2Steps'
 import { pickSelected } from '../lib/c2Select'
 import { drawHeld, heldOnMap, isRunActive } from '../lib/c2Traffic'
 import '../navplan_tester/tester.css'
@@ -51,6 +50,7 @@ const DESTINATION_TYPES = new Set(['action', 'home', 'charger', 'staging'])
 // Pins the map chooser offers next to a robot: the ones a click opens
 const canPickPin = (p) => DESTINATION_TYPES.has(p.type)
 const DEFAULT_PRIORITY = 50
+const DOUBLE_CLICK_MS = 1000
 const FAILED_RUN = new Set(['rejected', 'errored', 'cancelled'])
 
 // The robot centred, at twice the zoom that fits the whole map, turned as the map is.
@@ -101,10 +101,10 @@ function NoActiveGraph({ onOpenGraphs }) {
 }
 
 // robots: c2_fleet's registered robots (App holds the one socket). onOpenGraphs: to Graph Manager.
-export function Dashboard({ robots, traffic, onOpenGraphs }) {
+export function Dashboard({ robots, traffic, onOpenGraphs, onOpenMission }) {
   const active = useActiveGraph()
   if (active.loaded && !active.graphId) return <NoActiveGraph onOpenGraphs={onOpenGraphs} />
-  return <ActiveDashboard robots={robots} traffic={traffic} graphId={active.graphId} />
+  return <ActiveDashboard robots={robots} traffic={traffic} graphId={active.graphId} onOpenMission={onOpenMission} />
 }
 
 // One robot is selected (or none, after a click on the fleet panel's empty space): its card is
@@ -121,7 +121,7 @@ const poseOf = (r) => {
   } : null
 }
 
-function ActiveDashboard({ robots, traffic, graphId }) {
+function ActiveDashboard({ robots, traffic, graphId, onOpenMission }) {
   // -- graph ---------------------------------------------------------------
   const { graphs, status: storeStatus } = useC2GraphStore()
   const graph = graphs.find((g) => g.id === graphId) ?? null
@@ -152,14 +152,19 @@ function ActiveDashboard({ robots, traffic, graphId }) {
     try { localStorage.setItem(SELECTED_KEY, id) } catch {}
   }, [])
   const otherRobots = robots.filter((r) => r !== fleetRobot)
+  const warningsOf = useCallback((r) => robotWarnings(r, { graphMaps, label }), [graphMaps, label])
+  const markerOf = useCallback((r) => {
+    const pose = poseOf(r)
+    return pose && { ...pose, warn: warningsOf(r).length > 0 }
+  }, [warningsOf])
   const othersOn = useMemo(() => {
     const byMap = new Map()
     for (const r of otherRobots) {
-      const pose = r.online ? poseOf(r) : null
+      const pose = r.online ? markerOf(r) : null
       if (pose?.map) byMap.set(pose.map, [...(byMap.get(pose.map) ?? []), pose])
     }
     return byMap
-  }, [otherRobots])
+  }, [otherRobots, markerOf])
   const status = fleetRobot?.status ?? null
   const statusLive = Boolean(fleetRobot?.online)
   const rosbridgeUrl = fleetRobot?.rosbridge_url ?? null
@@ -188,31 +193,33 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   // One map at a time (following the robot by default), or every map of the graph side by
   // side, as in the Path Editor.
   const [viewMap, setViewMap] = useState(null)
-  // Stacked View is where C2 opens (Overview when a map is not lined up); a map tab or a
-  // tile's header shows one alone.
+  // Opens in the view last picked (openingView); a map tab or a tile's header shows one alone.
   const [allMaps, setAllMaps] = useState(false)
   const [follow, setFollow] = useState(true)
   const shownMap = graphMaps.includes(viewMap) ? viewMap : (robotInGraph ? robotMap : graphMaps[0] ?? null)
+  // The graph whose opening view is in place, and the graph whose view is kept for next time
+  // (from the user's first pick on)
+  const [openedFor, setOpenedFor] = useState(null)
+  const [keepFor, setKeepFor] = useState(null)
+  const opened = Boolean(graph && openedFor === graph.id)
   // Following: the shown map changes with the robot's, e.g. across a map switch.
   useEffect(() => {
-    if (follow && robotInGraph) setViewMap(robotMap)
-  }, [follow, robotInGraph, robotMap])
+    if (opened && follow && robotInGraph) setViewMap(robotMap)
+  }, [opened, follow, robotInGraph, robotMap])
   // Combined: every map lined up on one base map (the robot's, by default), as in the
   // Path Editor. View only.
   const [combined, setCombined] = useState(true)
-  // Set once the opening view is settled, or the user picked one
-  const viewPicked = useRef(false)
   const [combinedOn, setCombinedOn] = useState(null)
   const combinedBase = combined
     ? (graphMaps.includes(combinedOn) ? combinedOn : robotInGraph ? robotMap : graphMaps[0] ?? null)
     : null
   const showMap = useCallback((m) => {
-    viewPicked.current = true
+    setKeepFor(graphId)
     setCombined(false)
     setAllMaps(false)
     setViewMap(m)
     if (m !== robotMap) setFollow(false)
-  }, [robotMap])
+  }, [graphId, robotMap])
   const tiles = useMemo(() => (combinedBase ? [combinedBase] : allMaps ? graphMaps : shownMap ? [shownMap] : NONE),
     [combinedBase, allMaps, graphMaps, shownMap])
   const info = shownMap ? byId.get(shownMap) ?? null : null
@@ -288,10 +295,7 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   // What a new route replaces: c2_fleet cancels it first (true = a goal C2 did not send)
   const replacing = running ? (runActive ? run?.target?.name ?? true : true) : null
 
-  const loc = localizationCheck({ robotMap, robotInGraph, locStatus, running, label })
-  const checks = readyChecks({
-    statusLive, walking: status?.walking_enabled, mode: robot?.mode, loc, paused: Boolean(robot?.paused), navState,
-  })
+  const checks = fleetRobot ? robotChecks(fleetRobot, { graphMaps, label }) : NONE
 
   // Previews and destination checks come from c2_fleet, the planner of record.
   const preview = usePlanPreview(robotId, targetId, robotAt, graph ? `${graph.id}:${graph.updatedAt ?? ''}` : '')
@@ -396,10 +400,9 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   }
 
   // -- pause and cancel, on every robot's row ------------------------------------
-  // Unpausing lets navigation drive the robot, so it asks first, in the dashboard's own warning dialog.
-  const [askUnpause, setAskUnpause] = useState(null)
-  // Releasing hands the robot back to C2, so it asks first too.
-  const [askRelease, setAskRelease] = useState(null)
+  // robot_id -> when it was paused from here: the same button unpauses, so a double click on
+  // Pause must not set the robot moving again
+  const pausedAt = useRef({})
   const [rowBusy, setRowBusy] = useState(null)
   const [rowResults, setRowResults] = useState({})
   const rowDone = useCallback((id, ok, message) => {
@@ -409,25 +412,26 @@ function ActiveDashboard({ robots, traffic, graphId }) {
     setTimeout(() => setRowResults((m) => (m[id] === res ? { ...m, [id]: null } : m)), 8000)
   }, [])
   function pauseRobot(id, paused) {
-    setAskUnpause(null)
     setRowBusy(id)
     sendPaused(id, paused)
       .then((r) => rowDone(id, r.success, r.message || (paused ? 'Paused.' : 'Unpaused.')))
       .catch((e) => rowDone(id, false, e.message))
   }
   function handlePause(r) {
-    if (r.status?.is_paused) { setAskUnpause(r.robot_id); return }
-    pauseRobot(r.robot_id, true)
+    const id = r.robot_id
+    if (r.status?.is_paused) {
+      if (Date.now() - (pausedAt.current[id] ?? 0) > DOUBLE_CLICK_MS) pauseRobot(id, false)
+      return
+    }
+    pausedAt.current[id] = Date.now()
+    pauseRobot(id, true)
   }
-  function releaseRobot(id) {
-    setAskRelease(null)
+  function handleRelease(r) {
+    const id = r.robot_id
     setRowBusy(id)
     release(id)
       .then((res) => rowDone(id, res.success, res.message || 'Released.'))
       .catch((e) => rowDone(id, false, e.message))
-  }
-  function handleRelease(r) {
-    setAskRelease(r.robot_id)
   }
   // Ends the robot's run too, even while C2 itself is driving it (recovering, photos).
   function handleCancel(r) {
@@ -546,17 +550,26 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   }, [frames, robot, robotMap])
   const notJoined = frames ? graphMaps.filter((m) => !frames.has(m)) : NONE
   const othersCombined = useMemo(() => (frames
-    ? othersOnto(otherRobots.map((r) => (r.online ? poseOf(r) : null)).filter((p) => p?.map), frames)
-    : NONE), [frames, otherRobots])
-  // Once, when the first graph is in: Overview instead if Stacked would leave a map out.
+    ? othersOnto(otherRobots.map((r) => (r.online ? markerOf(r) : null)).filter((p) => p?.map), frames)
+    : NONE), [frames, otherRobots, markerOf])
+  // Once per graph, when it is in: the view last picked for it, else the usual one.
+  useLayoutEffect(() => {
+    if (!graph || opened || !graphMaps.length) return
+    const joined = framesOnto(pins, graphMaps[0], graphMaps, graph.alignments ?? {})
+    const saved = savedView(graph.id)
+    const v = openingView({ graphMaps, notJoined: graphMaps.filter((m) => !joined.has(m)), saved })
+    setCombined(v.mode === 'stacked')
+    setAllMaps(v.mode === 'overview')
+    setViewMap(v.map)
+    setCombinedOn(v.base)
+    setFollow(v.follow)
+    setOpenedFor(graph.id)
+    if (saved) setKeepFor(graph.id)
+  }, [graph, opened, graphMaps, pins])
+  const viewMode = combined ? 'stacked' : allMaps ? 'overview' : 'map'
   useEffect(() => {
-    if (viewPicked.current || !graph || !frames) return
-    viewPicked.current = true
-    if (initialView({ mapCount: graphMaps.length, notJoined }) === 'overview') {
-      setCombined(false)
-      setAllMaps(true)
-    }
-  }, [graph, frames, graphMaps, notJoined])
+    if (opened && keepFor === graphId) saveView(graphId, { mode: viewMode, map: shownMap, base: combinedOn, follow })
+  }, [opened, keepFor, graphId, viewMode, shownMap, combinedOn, follow])
 
   const drawCombined = (ctx, toScreen) => {
     drawMapsOnto(ctx, toScreen, frames, combinedBase, images, byId, (m) => combinedColor(graphMaps, m))
@@ -661,14 +674,12 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return
-      if (askUnpause) { setAskUnpause(null); return }
-      if (askRelease) { setAskRelease(null); return }
       if (reloc === 'placing' || reloc === 'placed') { cancelReloc(); return }
       setPopover(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [reloc, cancelReloc, askUnpause, askRelease])
+  }, [reloc, cancelReloc])
 
   // -- robot card ------------------------------------------------------------
   const relocBlock = commandBlocker(fleetRobot, 'relocalize')
@@ -687,7 +698,7 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   const details = fleetRobot && (
     <RobotDetails
       d={{
-        fleetRobot, live: statusLive, status, robot, robotMap, mapLabel: label, checks,
+        fleetRobot, onOpenMission, live: statusLive, status, robot, robotMap, mapLabel: label, checks, warnings: warningsOf(fleetRobot),
         uiUrl: fleetRobot.ui_url ?? null, onOpenUi: () => window.open(fleetRobot.ui_url, '_blank', 'noopener'),
         onPause: handlePause, onCancel: handleCancel, onRelease: handleRelease, onCharge: handleCharge, chargeBlock,
         rowBusy: rowBusy === robotId, rowResult: rowResults[robotId] ?? null,
@@ -737,28 +748,12 @@ function ActiveDashboard({ robots, traffic, graphId }) {
   // The robot's navigation badge, for the map's robot / waypoint chooser
   const badgeOf = (id) => {
     const r = robots.find((x) => x.robot_id === id)
-    return r ? <NavBadge live={Boolean(r.online)} navState={r.status?.navigation_state} /> : null
+    return r ? <><RobotWarn warnings={warningsOf(r)} /><NavBadge live={Boolean(r.online)} navState={r.status?.navigation_state} /></> : null
   }
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
       <C2PoiViewer point={viewerPoint} mapName={viewerPoint?.map} onClose={() => setViewerId(null)} />
-      <WarningModal
-        open={Boolean(askUnpause)}
-        heading="UNPAUSE"
-        title={`Navigation takes control of ${askUnpause ?? 'the robot'}`}
-        body="The robot may start moving on its own and manual teleop stops. Keep the area around it clear."
-        onConfirm={() => pauseRobot(askUnpause, false)}
-        onCancel={() => setAskUnpause(null)}
-      />
-      <WarningModal
-        open={Boolean(askRelease)}
-        heading="RELEASE"
-        title={`Release ${askRelease ?? 'the robot'} from its station`}
-        body="It becomes available again: C2 may send it on a new route and move it on its own. Only release it once its task here is done."
-        onConfirm={() => releaseRobot(askRelease)}
-        onCancel={() => setAskRelease(null)}
-      />
       <FleetPanel
         mapLabel={label}
         robots={robots}
@@ -772,6 +767,7 @@ function ActiveDashboard({ robots, traffic, graphId }) {
         busyId={rowBusy}
         results={rowResults}
         details={details}
+        warningsOf={warningsOf}
       />
 
       {/* ---- the map(s) ---- */}
@@ -787,7 +783,7 @@ function ActiveDashboard({ robots, traffic, graphId }) {
             </span>
           )}
           <ViewMenu
-            mode={combined ? 'stacked' : allMaps ? 'overview' : 'map'}
+            mode={viewMode}
             current={shownMap}
             maps={graphMaps.map((m) => ({
               id: m, label: label(m),
@@ -798,15 +794,15 @@ function ActiveDashboard({ robots, traffic, graphId }) {
                 </>
               ),
             }))}
-            onOverview={() => { viewPicked.current = true; setCombined(false); setAllMaps(true) }}
-            onStacked={() => { viewPicked.current = true; setAllMaps(false); setCombined(true) }}
+            onOverview={() => { setKeepFor(graphId); setCombined(false); setAllMaps(true) }}
+            onStacked={() => { setKeepFor(graphId); setAllMaps(false); setCombined(true) }}
             onMap={showMap}
             stackedHint="All the maps laid on one, as in the Path Editor"
           />
           {combined && (
             <select
               value={combinedBase ?? ''}
-              onChange={(e) => setCombinedOn(e.target.value)}
+              onChange={(e) => { setKeepFor(graphId); setCombinedOn(e.target.value) }}
               className="val-mono"
               title="The map the others are laid onto"
               style={{ fontSize: 11, background: 'var(--bg)', color: 'var(--text-h)', border: '1px solid var(--border)', borderRadius: 4, padding: '3px 4px' }}
@@ -820,7 +816,7 @@ function ActiveDashboard({ robots, traffic, graphId }) {
               robotId={robotId}
               find={{ usable: robotMapKnown, run: locateRobot, hint: robotMapKnown ? `Show it on ${label(robotMap)}` : 'It has no map of this graph loaded' }}
               lidar={{ on: showScan, problem: lidarHint, run: toggleScan }}
-              follow={{ on: follow, usable: followUsable, run: () => setFollow((v) => !v) }}
+              follow={{ on: follow, usable: followUsable, run: () => { setKeepFor(graphId); setFollow((v) => !v) } }}
             />
           )}
         </div>
@@ -873,6 +869,7 @@ function ActiveDashboard({ robots, traffic, graphId }) {
                           robot={robotHere}
                           robotName={robotId}
                           robotColor={toneColor(statusLive, navState)}
+                          robotWarn={fleetRobot ? warningsOf(fleetRobot).length > 0 : false}
                           blink
                           robots={tileRobots}
                           onSelectRobot={selectRobot}

@@ -3,7 +3,7 @@ import { RobotRow } from './RobotRow'
 import { Note, TEXT_TONE } from './ui'
 
 // The Dashboard's left panel: the robots, nothing else. The selected one shows its details.
-export function FleetPanel({ robots, selectedId, onSelect, mapLabel, onPause, onCancel, onRelease, onCharge, chargeBlock, busyId, results, details }) {
+export function FleetPanel({ robots, selectedId, onSelect, mapLabel, onPause, onCancel, onRelease, onCharge, chargeBlock, busyId, results, details, warningsOf }) {
   const live = robots.filter((r) => r.online).length
   return (
     <div className="panel flex flex-col" style={{ width: 360, flexShrink: 0, overflow: 'hidden' }}>
@@ -33,6 +33,7 @@ export function FleetPanel({ robots, selectedId, onSelect, mapLabel, onPause, on
               onCharge={onCharge}
               chargeBlock={chargeBlock}
               busy={busyId === r.robot_id}
+              warnings={warningsOf(r)}
               result={results[r.robot_id] ?? null}
             />
           )))}

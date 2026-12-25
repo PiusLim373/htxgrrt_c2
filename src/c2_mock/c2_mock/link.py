@@ -1,22 +1,29 @@
 """The mock's C2 link: handshake over HTTP, then status, commands and replies over MQTT.
 
-Same behaviour as goaway's robot_agent, with the robot's ROS services replaced by Robot calls.
+Same behaviour as goaway's robot_agent, with the robot's ROS services replaced by Robot calls, and
+the mission executor (mission_core) running here too.
 Also the page's connection faults: network lost, recover and stack restart.
 """
 
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from datetime import datetime
 import json
+import tempfile
 import threading
 import time
+import uuid
 
 from c2_mock.contract import (
-    C2Refused, command_topic, connection_topic, handshake_body, handshake_url,
+    C2Refused, command_topic, connection_topic, handshake_body, handshake_url, mission_topic,
     parse_command, parse_handshake_reply, photo_body, post_json, reply_payload, reply_topic,
-    SeenIds, status_topic)
+    SeenIds, status_topic, upload_result)
+from c2_mock.mission import Body, drive
 from c2_mock.photos import snapshot_jpeg
+from mission_core.executor import MissionExecutor
+from mission_core.flow import find, step_name
+from mission_core.store import Store
 import paho.mqtt.client as mqtt
 from paho.mqtt.packettypes import PacketTypes
 from paho.mqtt.properties import Properties
@@ -24,6 +31,8 @@ from paho.mqtt.properties import Properties
 HANDSHAKE_TIMEOUT_SEC = 3.0
 RELOCALIZE_WAIT_SEC = 65.0
 UPLOAD_TIMEOUT_SEC = 8.0
+MISSION_UPLOAD_TIMEOUT_SEC = 60.0
+MISSION_WAIT_SEC = 8.0
 COMMAND_WORKERS = 4
 LOG_LEN = 20
 
@@ -34,6 +43,7 @@ class LinkConfig:
     c2_port: int = 3010
     ui_port: int = 3001
     rosbridge_port: int = 9090
+    missions_dir: str = '/tmp/missions'
 
 
 class MockMqttClient(mqtt.Client):
@@ -88,6 +98,7 @@ class Link:
         self._stop = threading.Event()
         self._seen = SeenIds()
         self._log = deque(maxlen=LOG_LEN)
+        self.mission = self._new_mission()
 
     # -- handshake ----------------------------------------------------------------------
 
@@ -107,7 +118,8 @@ class Link:
             info = self.robot.status(time.time())['robot_info']
             body = handshake_body(
                 self.robot.cfg.robot_id, {k: info[k] for k in ('type', 'make', 'model')},
-                '', self.cfg.ui_port, self.cfg.rosbridge_port, cameras=self.robot.cfg.cameras)
+                '', self.cfg.ui_port, self.cfg.rosbridge_port, cameras=self.robot.cfg.cameras,
+                skills=('mission', *self.robot.cfg.skills))
             try:
                 reply = parse_handshake_reply(self._post(url, body, HANDSHAKE_TIMEOUT_SEC))
             except C2Refused as exc:
@@ -162,6 +174,53 @@ class Link:
                        reply_payload(request_id, success, message, **extra), qos=1,
                        properties=props)
 
+    # -- the mission executor's side ------------------------------------------------------
+
+    def _new_mission(self):
+        return MissionExecutor(Body(self.robot), self, Store(self.cfg.missions_dir),
+                               self.robot.cfg.skills)
+
+    def online(self):
+        return self._usable() is not None
+
+    def report(self, data):
+        client = self._usable()
+        if client is not None:
+            client.publish(mission_topic(self.robot.cfg.robot_id), json.dumps(data), qos=1)
+
+    def upload(self, mission_id, key, folder, at, pose):
+        out = Future()
+
+        def send():
+            out.set_result(self._send_photos(mission_id, key, folder, at, pose))
+        self._pool.submit(send)
+        return out
+
+    def _send_photos(self, mission_id, key, folder, at, pose):
+        frames = [(p.stem, 'jpeg', p.read_bytes()) for p in sorted(folder.glob('*.jpg'))]
+        if not frames:
+            return 'refused'
+        if not self.online():
+            return 'retry'
+        url = f'http://{self.cfg.c2_ip}:{self.cfg.c2_port}' \
+              f'/api/fleet/missions/{mission_id}/photos/{key}'
+        return upload_result(self._post, url, frames, at, pose, time.time(),
+                             MISSION_UPLOAD_TIMEOUT_SEC)
+
+    def tick(self):
+        self.mission.tick()
+
+    def anomaly(self, kind):
+        """What the robot's video analytics does on a detection."""
+        if not self.robot.sees(kind):
+            return False, f'video analytics is not looking for {kind}'
+        with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as f:
+            f.write(snapshot_jpeg(self.robot.cfg.robot_id, 'video analytics',
+                                  [f'{kind.upper()} (mock)', now_iso()]))
+        self.mission.anomaly({'id': uuid.uuid4().hex, 'kind': kind, 'score': 0.9,
+                              'at': time.time(), 'image': f.name})
+        return True, f'{kind} detected'
+
     # -- commands -----------------------------------------------------------------------
 
     def on_message(self, topic, payload):
@@ -173,6 +232,9 @@ class Link:
                 self._reply(request_id, False, f'bad command: {exc}')
             return
         if self._seen.seen(cmd.request_id):
+            return
+        if cmd.kind == 'mission_ack':
+            self.mission.ack(cmd.args['mission_id'], cmd.args['seq'])
             return
         self._pool.submit(self._run, cmd)
 
@@ -208,7 +270,9 @@ class Link:
             except FutureTimeout:
                 return False, 'no answer from /relocalize'
         if kind == 'navplan':
-            return r.navplan(args['navplan_id'], args['waypoints'], args.get('end_action', ''))
+            return drive(self.mission, r, args)
+        if kind == 'mission':
+            return self.mission.command(args.pop('op'), args).result(MISSION_WAIT_SEC)
         if kind == 'pause':
             return r.pause(args['paused'])
         if kind == 'station_release':
@@ -264,6 +328,7 @@ class Link:
         if client is not None:
             client.drop()
         self.robot.boot()
+        self.mission = self._new_mission()
         self.start()
 
     def shutdown(self):
@@ -283,7 +348,17 @@ class Link:
 
     # -- view ---------------------------------------------------------------------------
 
+    def _mission_view(self):
+        m = self.mission.view()
+        if m is None:
+            return None
+        return {'label': m['label'], 'state': m['state'], 'done': m['done'],
+                'step': step_name(find(m['blocks'], m['at'])),
+                'note': m['waiting'] or m['message'], 'unsent': len(m['events']),
+                'photos': len(m['uploads'])}
+
     def view(self):
+        mission = self._mission_view()
         with self._lock:
             client = self._client
             if self._net_down:
@@ -294,6 +369,6 @@ class Link:
                 mqtt_state = 'connecting'
             else:
                 mqtt_state = 'not started'
-            return {'handshake': self._handshake, 'mqtt': mqtt_state,
+            return {'handshake': self._handshake, 'mqtt': mqtt_state, 'mission': mission,
                     'last_error': self._last_error, 'log': list(self._log),
                     'c2': f'{self.cfg.c2_ip}:{self.cfg.c2_port}'}

@@ -1,6 +1,7 @@
 import json
 import os
 import socket
+import tempfile
 import threading
 import time
 
@@ -96,7 +97,8 @@ def make_link(post=None, cameras=('front',)):
         clients.append(c)
         return c
 
-    link = Link(robot, LinkConfig(c2_ip='172.30.0.1'), post=post or FakePost(REPLY),
+    link = Link(robot, LinkConfig(c2_ip='172.30.0.1', missions_dir=tempfile.mkdtemp()),
+                post=post or FakePost(REPLY),
                 mqtt_factory=factory, executor=Inline(), retry_sec=0.01)
     return robot, link, clients
 
@@ -249,7 +251,8 @@ def test_photos_without_cameras():
 def test_relocalize_waits_for_tick():
     robot = Robot(Config(robot_id=RID))
     clients = []
-    link = Link(robot, LinkConfig(c2_ip='172.30.0.1'), post=FakePost(REPLY),
+    link = Link(robot, LinkConfig(c2_ip='172.30.0.1', missions_dir=tempfile.mkdtemp()),
+                post=FakePost(REPLY),
                 mqtt_factory=lambda rid, cb: clients.append(FakeClient(rid, cb)) or clients[-1],
                 retry_sec=0.01)
     connect(link)

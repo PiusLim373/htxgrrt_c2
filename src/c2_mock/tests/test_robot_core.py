@@ -130,3 +130,13 @@ def test_time_scale_validation():
 def test_unknown_flag():
     with pytest.raises(ValueError):
         make_robot().set_flag('nope', True)
+
+
+def test_video_analytics_and_sound():
+    r = Robot(Config('mock_01'))
+    assert r.set_va(True, ['fire'])[0] and r.sees('fire') and not r.sees('intrusion')
+    assert r.set_sound(True, 'siren', 'loop')[0]
+    assert r.view(0.0)['va'] == ['fire'] and r.view(0.0)['sound']['clip'] == 'siren'
+    r.set_va(False)
+    r.set_sound(True, 'chime', 'once')
+    assert not r.sees('fire') and r.view(0.0)['sound'] is None

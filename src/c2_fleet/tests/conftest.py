@@ -1,10 +1,11 @@
+import os
 import socket
 
 import pytest
 from pymongo import MongoClient
 
 MONGO_URL = 'mongodb://127.0.0.1:27017'
-TEST_DB = 'c2_test'
+TEST_DB = os.environ.get('C2_TEST_DB', 'c2_test')
 
 
 def port_open(port, host='127.0.0.1'):

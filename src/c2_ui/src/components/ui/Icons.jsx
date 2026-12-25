@@ -118,6 +118,15 @@ export const WarnIcon = (p) => (
   </Svg>
 )
 
+// The same sign, solid: on a robot that needs someone, as on its map marker (drawWarnSign)
+export const WarnSignIcon = (p) => (
+  <Svg {...p}>
+    <path d="M12 3.5 22 20H2z" fill="currentColor" />
+    <path d="M12 10v4.5" stroke="#1B1328" />
+    <circle cx="12" cy="17.3" r="0.6" fill="#1B1328" stroke="#1B1328" />
+  </Svg>
+)
+
 // Maps out of date: two sheets with a sync arrow.
 export const MapsIcon = (p) => (
   <Svg {...p}>
@@ -298,6 +307,21 @@ export const RotateLeftIcon = (p) => (
 export const MoveIcon = (p) => (
   <Svg {...p}>
     <path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" />
+  </Svg>
+)
+
+export const CopyIcon = (p) => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1" />
+  </Svg>
+)
+
+export const PasteIcon = (p) => (
+  <Svg {...p}>
+    <path d="M8 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-2" />
+    <rect x="8" y="3" width="8" height="4" rx="1" />
+    <path d="M12 11v6M9 14l3 3 3-3" />
   </Svg>
 )
 

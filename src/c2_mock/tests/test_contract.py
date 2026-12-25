@@ -4,8 +4,9 @@ import base64
 import json
 
 from c2_mock.contract import (
-    command_topic, connection_topic, handshake_body, handshake_url, KINDS, parse_command,
-    parse_handshake_reply, photo_body, reply_payload, reply_topic, SeenIds, status_topic)
+    C2Refused, command_topic, connection_topic, handshake_body, handshake_url, KINDS, parse_command,
+    parse_handshake_reply, photo_body, reply_payload, reply_topic, SeenIds, status_topic,
+    upload_result)
 import pytest
 
 REPLY = {'map_ids': [], 'expected_hash': '', 'base_url': 'http://h:3010/api/c2maps',
@@ -20,7 +21,12 @@ def test_body():
     info = {'type': 'quadruped', 'make': 'unitree_robotics', 'model': 'go2'}
     assert handshake_body('go2_01', info, 'abc', 3001, 9090) == {
         'robot_id': 'go2_01', 'robot_info': info, 'graph_maps_hash': 'abc',
-        'ui_port': 3001, 'rosbridge_port': 9090, 'cameras': []}
+        'ui_port': 3001, 'rosbridge_port': 9090, 'cameras': [], 'skills': []}
+
+
+def test_handshake_body_lists_skills():
+    assert handshake_body('go2_01', {}, '', 3001, 9090, skills=('va', 'sound'))['skills'] == \
+        ['sound', 'va']
 
 
 def test_handshake_body_lists_cameras():
@@ -112,11 +118,14 @@ VALID = {
     'cancel': {},
     'photos': {'upload_path': '/api/fleet/photos/tok_1'},
     'station_release': {},
+    'mission': {'op': 'pause', 'mission_id': 'm_1'},
+    'mission_ack': {'mission_id': 'm_1', 'seq': 3},
 }
 
 
 def test_kinds():
-    assert KINDS == ('relocalize', 'navplan', 'pause', 'cancel', 'photos', 'station_release')
+    assert KINDS == ('relocalize', 'navplan', 'pause', 'cancel', 'photos', 'station_release',
+                     'mission', 'mission_ack')
 
 
 @pytest.mark.parametrize('kind', KINDS)
@@ -141,6 +150,11 @@ def test_parse_command_kinds(kind):
     (topic('relocalize'), payload(map_id='m', x='1', y=0, yaw=0), 'x'),
     (topic('relocalize'), payload(map_id='m', x=float('nan'), y=0, yaw=0), 'x'),
     (topic('photos'), payload(upload_path='http://evil/x'), 'upload_path'),
+    (topic('navplan'), payload(navplan_id=5, waypoints=[WAYPOINT], mission={'visit': 1}),
+     'mission must'),
+    (topic('mission'), payload(op='leg', mission_id='m_1'), 'op must'),
+    (topic('mission'), payload(op='pause'), 'mission_id'),
+    (topic('mission_ack'), payload(mission_id='m_1', seq='3'), 'seq'),
     ('htxgrrt/v1/go2_01/status', payload(), 'topic'),
 ])
 def test_parse_command_rejects(t, body, match):
@@ -166,3 +180,19 @@ def test_photo_body():
     body = photo_body([('front', 'jpeg', b'\xff\xd8abc')])
     assert body == {'frames': [{'camera': 'front', 'format': 'jpeg',
                                 'data': base64.b64encode(b'\xff\xd8abc').decode()}]}
+
+
+@pytest.mark.parametrize('answer, how', [
+    ({'saved': []}, 'saved'), (OSError('down'), 'retry'), (ValueError('bad json'), 'retry'),
+    (C2Refused('gone', 404), 'refused'), (C2Refused('ip', 403), 'retry'),
+    (C2Refused('busy', 429), 'retry')])
+def test_upload_result(answer, how):
+    sent = []
+
+    def post(url, body, _timeout):
+        sent.append((url, body))
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    assert upload_result(post, 'u', [('front', 'jpeg', b'x')], 5.0, None, 9.0, 60) == how
+    assert sent[0][1]['at'] == 5.0 and sent[0][1]['sent_at'] == 9.0

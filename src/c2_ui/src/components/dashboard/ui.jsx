@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { navBadge } from '../../lib/c2Status'
+import { WarnSignIcon } from '../ui/Icons'
 
 // Small pieces shared by the Dashboard's panel and its pin popover.
 
@@ -71,6 +72,16 @@ export function Hint({ text, children, style }) {
         document.body,
       )}
     </span>
+  )
+}
+
+// The warning sign on a robot that needs someone; the reasons on hover. Nothing without any.
+export function RobotWarn({ warnings, size = 16 }) {
+  if (!warnings?.length) return null
+  return (
+    <Hint text={warnings.map((w) => <span key={w} style={{ display: 'block' }}>{w}</span>)}>
+      <span className="c2-attention" role="img" aria-label={`Warning: ${warnings.join('; ')}`} style={{ display: 'inline-flex', color: TEXT_TONE.warn }}><WarnSignIcon size={size} /></span>
+    </Hint>
   )
 }
 

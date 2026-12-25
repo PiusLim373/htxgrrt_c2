@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Btn, Card, Page, Pill, fieldStyle } from '../ui/Page'
+import { Btn, Card, Chip, Label, Page, Pill, fieldStyle } from '../ui/Page'
 import { ChevronIcon, ErrorIcon, InfoIcon, RefreshIcon, SearchIcon, WarnIcon, XIcon } from '../ui/Icons'
-import { SEVERITIES, logQuery, mergeNewer, presetRange } from '../../lib/logQuery'
-import { listLogs, logsMeta } from '../../services/fleetApi'
+import { PRESETS, SEVERITIES, fromInput, logQuery, mergeNewer, presetRange, toInput } from '../../lib/logQuery'
+import { listLogs, listMissions, logsMeta } from '../../services/fleetApi'
 
 const PAGE_SIZE = 200
 const LIVE_POLL_MS = 2000
@@ -13,48 +13,19 @@ const SEVERITY = {
 }
 const KIND_LABEL = {
   connection: 'Connection', fleet: 'Fleet', navigation: 'Navigation', localization: 'Localization',
-  robot: 'Robot', battery: 'Battery', maps: 'Maps', route: 'Route', command: 'Command', photos: 'Photos',
+  robot: 'Robot', battery: 'Battery', maps: 'Maps', route: 'Route', command: 'Command', photos: 'Photos', mission: 'Mission',
 }
-const PRESETS = [
-  { id: '1h', label: 'Last hour' },
-  { id: 'today', label: 'Today' },
-  { id: '24h', label: 'Last 24 h' },
-  { id: '7d', label: 'Last 7 days' },
-]
 
 const pad = (n) => String(n).padStart(2, '0')
-const toInput = (d) => (d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '')
-const fromInput = (v) => (v ? new Date(v) : null)
 const stamp = (sec) => {
   const d = new Date(sec * 1000)
   return { date: `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` }
 }
 
-function Chip({ on, onClick, children, tone }) {
-  return (
-    <button
-      aria-pressed={on}
-      onClick={onClick}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 999, fontSize: 11.5,
-        cursor: 'pointer', whiteSpace: 'nowrap',
-        border: `1px solid ${on ? (tone ?? 'var(--accent-bright)') : 'var(--border)'}`,
-        background: on ? `color-mix(in srgb, ${tone ?? 'var(--accent-bright)'} 18%, transparent)` : 'transparent',
-        color: on ? 'var(--text-h)' : 'var(--text-dim)',
-      }}
-    >
-      {children}
-    </button>
-  )
-}
-
-const Label = ({ children }) => (
-  <span style={{ fontSize: 10.5, letterSpacing: '0.06em', color: 'var(--text-dim)', textTransform: 'uppercase', minWidth: 64 }}>{children}</span>
-)
-
 const TONE_VAR = { idle: 'var(--info)', warn: 'var(--warning)', bad: 'var(--danger)' }
 
-export function LogsPage({ robots }) {
+// missions: the live ones; onOpenMission(id): to its page
+export function LogsPage({ robots, missions, onOpenMission }) {
   const [filters, setFilters] = useState(() => ({
     robots: [], severities: [...SEVERITIES], kinds: [], text: '', preset: '24h', ...presetRange('24h'),
   }))
@@ -65,6 +36,9 @@ export function LogsPage({ robots }) {
   const [open, setOpen] = useState(null)
   const [retention, setRetention] = useState(null)
   const reqId = useRef(0)
+  const [ended, setEnded] = useState([])
+  useEffect(() => { listMissions('limit=100').then((out) => setEnded(out.missions)).catch(() => {}) }, [])
+  const known = useMemo(() => [...new Map([...ended, ...missions].map((m) => [m.mission_id, m])).values()].sort((a, b) => b.no - a.no), [ended, missions])
 
   useEffect(() => { logsMeta().then((m) => setRetention(m.retention_days)).catch(() => {}) }, [])
   // Typing settles before it filters
@@ -125,7 +99,7 @@ export function LogsPage({ robots }) {
     for (const r of filters.robots) ids.add(r)
     return [...ids].sort()
   }, [robots, entries, filters.robots])
-  const filtered = filters.robots.length || filters.kinds.length || filters.text
+  const filtered = filters.robots.length || filters.kinds.length || filters.mission || filters.text
     || filters.severities.length < SEVERITIES.length || filters.preset !== '24h'
   const clear = () => {
     setText('')
@@ -182,8 +156,12 @@ export function LogsPage({ robots }) {
           </select>
           <span style={{ width: 14 }} />
           <Label>Mission</Label>
-          <select aria-label="Mission" disabled style={{ ...fieldStyle, padding: '4px 8px', opacity: 0.55 }} title="Missions are coming soon">
-            <option>Coming soon</option>
+          <select
+            aria-label="Mission" value={filters.mission ?? ''} onChange={(e) => set({ mission: e.target.value })}
+            style={{ ...fieldStyle, padding: '4px 8px', maxWidth: 240 }}
+          >
+            <option value="">All missions</option>
+            {known.map((m) => <option key={m.mission_id} value={m.mission_id}>{m.name} #{m.no}</option>)}
           </select>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -280,6 +258,7 @@ export function LogsPage({ robots }) {
                               </Fragment>
                             ))}
                           </div>
+                          {e.mission_id && <Btn small style={{ marginTop: 9 }} onClick={() => onOpenMission(e.mission_id)}>Open mission</Btn>}
                         </td>
                       </tr>
                     )}

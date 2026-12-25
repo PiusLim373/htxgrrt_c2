@@ -1,4 +1,4 @@
-// The left rail: Home (the Dashboard), Maps & Graphs, Missions, Fleet; Logs and Settings at
+// The left rail: Home (the Dashboard), Maps & Graphs, Workflows (with Missions and Schedules), Fleet; Logs and Settings at
 // the bottom.
 const ICON = {
   dashboard: (
@@ -9,9 +9,9 @@ const ICON = {
   ),
   missions: (
     <>
-      <rect x="5" y="4" width="14" height="17" rx="2" />
-      <path d="M9 4V3h6v1" />
-      <path d="m8.5 11 1.5 1.5 3-3M8.5 16.5h7" />
+      <rect x="3" y="3.5" width="8" height="6" rx="1.5" />
+      <rect x="13" y="14.5" width="8" height="6" rx="1.5" />
+      <path d="M7 9.5v5a3 3 0 0 0 3 3h3" />
     </>
   ),
   fleet: (
@@ -43,24 +43,31 @@ const ICON = {
   ),
 }
 
+// The same flowchart for the page's own Workflows choice
+export const FlowIcon = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {ICON.missions}
+  </svg>
+)
+
 export const PAGES = [
   { id: 'dashboard', label: 'Home' },
   { id: 'maps', label: 'Maps and Graphs' },
-  { id: 'missions', label: 'Missions and Tasks' },
+  { id: 'missions', label: 'Workflows, Missions and Schedules' },
   { id: 'fleet', label: 'Fleet' },
   { id: 'logs', label: 'Logs', bottom: true },
   { id: 'settings', label: 'Settings', bottom: true },
 ]
 
-function RailButton({ page, active, onClick }) {
+function RailButton({ page, active, badge, onClick }) {
   return (
     <button
       onClick={onClick}
       title={page.label}
-      aria-label={page.label}
+      aria-label={badge ? `${page.label}, ${badge} requesting intervention` : page.label}
       aria-current={active ? 'page' : undefined}
       style={{
-        width: 40, height: 40, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        position: 'relative', width: 40, height: 40, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
         cursor: 'pointer', border: `1px solid ${active ? 'var(--accent-bright)' : 'transparent'}`,
         background: active ? 'color-mix(in srgb, var(--accent-bright) 18%, transparent)' : 'transparent',
         color: active ? 'var(--text-h)' : 'var(--text-dim)',
@@ -69,11 +76,13 @@ function RailButton({ page, active, onClick }) {
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
         {ICON[page.id]}
       </svg>
+      {badge > 0 && <span className="ms-badge">{badge}</span>}
     </button>
   )
 }
 
-export function Rail({ page, onPage }) {
+// badges: { page id: count } to draw attention to
+export function Rail({ page, onPage, badges = {} }) {
   const top = PAGES.filter((p) => !p.bottom)
   const bottom = PAGES.filter((p) => p.bottom)
   return (
@@ -83,7 +92,7 @@ export function Rail({ page, onPage }) {
         padding: '10px 0', borderRight: '1px solid var(--border)', background: 'var(--panel-bg)',
       }}
     >
-      {top.map((p) => <RailButton key={p.id} page={p} active={page === p.id} onClick={() => onPage(p.id)} />)}
+      {top.map((p) => <RailButton key={p.id} page={p} badge={badges[p.id]} active={page === p.id} onClick={() => onPage(p.id)} />)}
       <span style={{ flex: 1 }} />
       {bottom.map((p) => <RailButton key={p.id} page={p} active={page === p.id} onClick={() => onPage(p.id)} />)}
     </nav>

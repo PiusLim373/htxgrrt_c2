@@ -8,12 +8,14 @@ import { GraphThumb } from './Thumbs'
 import { normaliseMapEntry } from '../../lib/c2Coords'
 import { normalizeGraph } from '../../lib/c2Pins'
 import { api } from '../../lib/api'
+import { workflowList } from '../../lib/wfCheck'
 
 // C2's graphs: the active one goes to every robot at handshake.
 export function GraphManager({ onEdit, onNew }) {
   const [graphs, setGraphs] = useState(null)
   const [maps, setMaps] = useState([])
   const [active, setActive] = useState(null)
+  const [workflows, setWorkflows] = useState([])
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
   const [renaming, setRenaming] = useState(null)
@@ -25,6 +27,7 @@ export function GraphManager({ onEdit, onNew }) {
     Promise.all([api('/api/c2/graphs'), api('/api/maps2d'), api('/api/c2/active-graph')])
       .then(([g, m, a]) => { setGraphs(g); setMaps(m); setActive(a.graph_id) })
       .catch((err) => setError(`Could not read the graphs: ${err.message}`))
+    api('/api/c2/workflows').then(setWorkflows).catch(() => {})
   }, [])
   useEffect(() => { refresh() }, [refresh])
 
@@ -37,6 +40,7 @@ export function GraphManager({ onEdit, onNew }) {
     try { await fn() } catch (err) { setError(err.message) } finally { setBusy(false); refresh() }
   }
 
+  const tied = workflows.filter((w) => w.graph_id === removing?.id)
   const sorted = (graphs ?? []).slice().sort((a, b) => (b.id === active) - (a.id === active)
     || (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
   return (
@@ -158,7 +162,7 @@ export function GraphManager({ onEdit, onNew }) {
         danger
         busy={busy}
         confirmLabel="Delete"
-        body={`Delete ${removing?.name}? Its points and links are gone; its maps stay in Map Manager. Download its zip first to keep a copy.`}
+        body={`Delete ${removing?.name}? Its points and links are gone; its maps stay in Map Manager. Download its zip first to keep a copy.${tied.length ? ` Used by ${workflowList(tied)}: they stay, but need another graph.` : ''}`}
         onCancel={() => setRemoving(null)}
         onConfirm={() => run(async () => { await api(`/api/c2/graphs/${removing.id}`, { method: 'DELETE' }); setRemoving(null) })}
       />

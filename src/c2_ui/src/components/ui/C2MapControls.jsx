@@ -1,5 +1,5 @@
 
-export function ZoomControls({ onZoomIn, onZoomOut, onFit, zoom }) {
+export function ZoomControls({ onZoomIn, onZoomOut, onFit, zoom, fitTitle = 'Fit the whole map in the view' }) {
   return (
     <div className="flex flex-col items-end gap-1" style={{ pointerEvents: 'auto' }}>
       <div className="panel flex flex-col" style={{ borderRadius: 4, overflow: 'hidden' }}>
@@ -15,8 +15,8 @@ export function ZoomControls({ onZoomIn, onZoomOut, onFit, zoom }) {
         className="btn-icon panel"
         style={SQUARE}
         onClick={onFit}
-        title="Fit the whole map in the view"
-        aria-label="Fit map to view"
+        title={fitTitle}
+        aria-label={fitTitle}
       >
         <Fit />
       </button>

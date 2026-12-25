@@ -116,3 +116,27 @@ export const fieldStyle = {
   padding: '6px 9px', fontSize: 12, borderRadius: 6, border: '1px solid var(--border)',
   background: 'var(--panel-bg-alt)', color: 'var(--text-h)', minWidth: 0,
 }
+
+// A filter that is on or off
+export function Chip({ on, onClick, children, tone }) {
+  return (
+    <button
+      aria-pressed={on}
+      onClick={onClick}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 999, fontSize: 11.5,
+        cursor: 'pointer', whiteSpace: 'nowrap',
+        border: `1px solid ${on ? (tone ?? 'var(--accent-bright)') : 'var(--border)'}`,
+        background: on ? `color-mix(in srgb, ${tone ?? 'var(--accent-bright)'} 18%, transparent)` : 'transparent',
+        color: on ? 'var(--text-h)' : 'var(--text-dim)',
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+// The name in front of a row of filters
+export const Label = ({ children }) => (
+  <span style={{ fontSize: 10.5, letterSpacing: '0.06em', color: 'var(--text-dim)', textTransform: 'uppercase', minWidth: 64 }}>{children}</span>
+)

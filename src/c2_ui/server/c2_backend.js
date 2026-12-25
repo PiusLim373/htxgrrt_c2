@@ -2,6 +2,7 @@
 //
 //   /api/health          mongo + c2_fleet
 //   /api/c2/graphs       route graphs (graphs.js)
+//   /api/c2/workflows    workflows, each tied to a graph (workflows.js)
 //   /api/maps2d, /api/robots/:id/maps, /api/c2maps   C2's map store (maps.js)
 //   /api/route-photos    photos of route POIs, written by c2_fleet (routePhotos.js)
 //   /api/fleet/*         proxied to c2_fleet (HTTP + websocket)
@@ -15,6 +16,7 @@ import { graphPackageRouter } from './graphPackage.js'
 import { createMapStore } from './mapStore.js'
 import { mapsRouter } from './maps.js'
 import { routePhotosRouter } from './routePhotos.js'
+import { workflowsRouter } from './workflows.js'
 
 const HEALTH_TIMEOUT_MS = 2000
 
@@ -63,8 +65,9 @@ export async function createApp({ mongoUrl, db, mapsDir, photosDir = '/data/phot
 
   const store = createMapStore(mapsDir)
   const graphs = database.collection('graphs')
-  app.use('/api/c2', graphsRouter(graphs, { settings: database.collection('settings'), store }))
+  app.use('/api/c2', graphsRouter(graphs, { settings: database.collection('settings'), store, missions: database.collection('missions') }))
   app.use('/api/c2', graphPackageRouter({ graphs, store }))
+  app.use('/api/c2', workflowsRouter(database.collection('workflows')))
   app.use(mapsRouter({ store, fleetUrl, graphs }))
   app.use(routePhotosRouter({ photosDir }))
 

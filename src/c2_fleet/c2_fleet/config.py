@@ -16,6 +16,8 @@ class Settings:
     photos_dir: str = '/data/photos'
     # A robot is offline when its last status is older than this
     stale_sec: float = 3.0
+    # Schedule times are clock times here
+    tz: str = 'Asia/Singapore'
 
     @classmethod
     def from_env(cls):
@@ -30,4 +32,5 @@ class Settings:
             mqtt_port=int(env('C2_MQTT_PORT', d.mqtt_port)),
             maps_dir=env('MAPS_DIR', d.maps_dir),
             photos_dir=env('PHOTOS_DIR', d.photos_dir),
+            tz=env('C2_TZ') or d.tz,
         )

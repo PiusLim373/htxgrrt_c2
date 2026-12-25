@@ -34,6 +34,7 @@ AT_STATION = 'robot is at a station; release it (/station_release) first'
 class Config:
     robot_id: str
     cameras: tuple = ('front',)
+    skills: tuple = ('va', 'sound')
     vmax: float = 0.5
     wmax: float = 1.0
 
@@ -81,6 +82,8 @@ class Robot:
             self._seg_base = 0
             self._seg_stop = 0
             self._job = None
+            self._va = []        # what video analytics looks for; empty = off
+            self._sound = None   # {clip, play}
 
     def handshake_ok(self, map_ids, maps_hash):
         with self._lock:
@@ -199,6 +202,28 @@ class Robot:
             if dispatched:
                 self._nav = 'canceled'
             return True, 'cancel requested'
+
+    # -- video analytics and sound ------------------------------------------------------
+
+    def set_va(self, on, detect=()):
+        with self._lock:
+            self._va = list(detect) if on else []
+            return True, f'video analytics on: {", ".join(self._va)}' if on \
+                else 'video analytics off'
+
+    def set_sound(self, on, clip='', play=''):
+        with self._lock:
+            # A clip played once is over right away here
+            self._sound = {'clip': clip, 'play': play} if on and play != 'once' else None
+            return True, f'playing {clip} ({play})' if on else 'sound off'
+
+    def va_on(self):
+        with self._lock:
+            return bool(self._va)
+
+    def sees(self, kind):
+        with self._lock:
+            return kind in self._va
 
     # -- faults -------------------------------------------------------------------------
 
@@ -404,4 +429,6 @@ class Robot:
             out['flags'] = dict(self._flags)
             out['at_station'] = self._station
             out['time_scale'] = self._time_scale
+            out['va'] = list(self._va)
+            out['sound'] = dict(self._sound) if self._sound else None
             return out

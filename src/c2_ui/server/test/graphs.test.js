@@ -143,3 +143,18 @@ test('graph PUT refused for an unknown map', async () => {
   assert.equal(res.status, 400)
   assert.equal(res.body.error, `unknown map ${C}`)
 })
+
+test('the active graph stays while missions are going on it', async () => {
+  const missions = mongo.db(TEST_DB).collection('missions')
+  await put('g_a', { name: 'a', maps: [A], pins: [] })
+  await put('g_b', { name: 'b', maps: [A], pins: [] })
+  await activate('g_a')
+  await missions.deleteMany({})
+  await missions.insertMany([{ _id: 'm_1', state: 'paused' }, { _id: 'm_2', state: 'completed' }])
+  const res = await activate('g_b')
+  assert.equal(res.status, 409)
+  assert.match(res.body.error, /^1 mission is still/)
+  assert.equal((await activate('g_a')).status, 200)
+  await missions.deleteMany({})
+  assert.equal((await activate('g_b')).status, 200)
+})

@@ -1,3 +1,4 @@
+import { isRunActive } from './c2Traffic.js'
 // Dashboard step checks, kept out of the JSX so they can be tested.
 
 const LOC_TEXT = {
@@ -49,6 +50,18 @@ export function readyChecks({ statusLive, walking, mode, loc, paused, navState }
     { key: 'unpaused', ok: statusLive && !paused, text: paused ? 'Paused: unpause it to send a route' : 'Not paused' },
     { key: 'released', ok: statusLive && !station, text: station ? 'At a station: release it first' : 'Not at a station' },
   ]
+}
+
+// The same checks for any robot, from its fleet view
+export function robotChecks(r, { graphMaps, label }) {
+  const st = r.online ? r.status ?? {} : {}
+  const robotMap = st.current_map_id || null
+  const navState = st.navigation_state ?? ''
+  const running = isRunActive(r.run) || navState === 'navigating' || navState === 'map_switching'
+  const loc = localizationCheck({
+    robotMap, robotInGraph: graphMaps.includes(robotMap), locStatus: st.localization_status ?? '', running, label,
+  })
+  return readyChecks({ statusLive: Boolean(r.online), walking: st.walking_enabled, mode: st.robot_mode, loc, paused: Boolean(st.is_paused), navState })
 }
 
 export const WORKING_OUT = 'Working out the route…'

@@ -10,6 +10,7 @@ export function logQuery(filters = {}, page = {}) {
   const sev = filters.severities ?? []
   if (sev.length && sev.length < SEVERITIES.length) for (const s of sev) p.append('severity', s)
   for (const k of filters.kinds ?? []) p.append('kind', k)
+  if (filters.mission) p.set('mission_id', filters.mission)
   const text = (filters.text ?? '').trim()
   if (text) p.set('q', text)
   if (filters.since) p.set('since', String(filters.since.getTime() / 1000))
@@ -37,3 +38,15 @@ export function mergeNewer(list, newer, cap = 2000) {
   const seen = new Set(list.map((e) => e.id))
   return [...newer.filter((e) => !seen.has(e.id)), ...list].slice(0, cap)
 }
+
+export const PRESETS = [
+  { id: '1h', label: 'Last hour' },
+  { id: 'today', label: 'Today' },
+  { id: '24h', label: 'Last 24 h' },
+  { id: '7d', label: 'Last 7 days' },
+]
+
+// A datetime-local input's text, and back
+const pad = (n) => String(n).padStart(2, '0')
+export const toInput = (d) => (d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : '')
+export const fromInput = (v) => (v ? new Date(v) : null)

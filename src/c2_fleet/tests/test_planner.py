@@ -135,3 +135,24 @@ def test_clearance_matches_js(name):
             if p['map'] == map_id:
                 assert clearance_at(p, g['grid'], g['info']) == pytest.approx(
                     want['at_pins'][p['id']], rel=1e-6, abs=1e-9)
+
+
+def test_a_robot_at_a_pin_starts_from_it_among_stray_specks():
+    # Map noise around C1 leaves no clear way to it; C2 is a metre away. Both have their own way out
+    def p(pid, x, y, t='simple'):
+        return {'id': pid, 'type': t, 'map': 'm', 'x': x, 'y': y, 'yaw': 0, 'headingSet': False}
+    free = np.ones((300, 500), dtype=bool)
+    for dx, dy in ((0, -2), (-1, 1), (-2, 2), (-4, -1), (-3, 0), (6, 0), (-7, -3), (-1, 5)):
+        free[150 + dy, 50 + dx] = False
+    grid = {'grid': clearance_from_free(free), 'info': {
+        'map_id': 'm', 'name': 'm', 'resolution': 0.02, 'origin': {'x': 0, 'y': 0},
+        'width': 500, 'height': 300}}
+    graph = {'pins': [p('C1', 1.01, 2.99, 'charger'), p('C2', 1.6, 4, 'charger'), p('W', 4, 3),
+                      p('A', 8, 3, 'action')], 'links': ['C1|W', 'C2|W', 'W|A']}
+
+    def stops(x, y):
+        plan = preview(graph, {'map': 'm', 'x': x, 'y': y, 'yaw': 0}, 'A',
+                       lambda _m: grid, str)['through']
+        return [s['id'] for s in plan['stops']]
+    assert stops(1.07, 3.07) == ['C1', 'W', 'A']
+    assert stops(1.6, 3.95) == ['C2', 'W', 'A']

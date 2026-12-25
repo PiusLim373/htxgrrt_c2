@@ -1,3 +1,4 @@
+import { robotChecks } from './c2Steps.js'
 import { isRunActive } from './c2Traffic.js'
 // What the robot's card says, kept out of the JSX so it can be tested.
 
@@ -36,6 +37,15 @@ export function robotAlerts({ live, navState, checks, mapsOk }) {
     : unmet
 }
 
+// Why a robot carries the warning sign (its panel card, map marker and the map's Select popup):
+// a mission waiting for someone, then its alerts. Empty: no sign.
+export function robotWarnings(r, { graphMaps, label }) {
+  const alerts = robotAlerts({
+    live: Boolean(r.online), navState: r.status?.navigation_state ?? '', checks: robotChecks(r, { graphMaps, label }), mapsOk: r.maps_ok,
+  }).map((a) => a.text)
+  return r.mission?.need ? [`${r.mission.label}: Request Intervention`, ...alerts] : alerts
+}
+
 // An idle or canceled robot with no route running gets Charge in place of Cancel route
 export function showsCharge(robot) {
   const nav = robot?.status?.navigation_state
@@ -47,4 +57,11 @@ export function routeLine(robot) {
   const run = robot?.run
   if (!robot?.online || !isRunActive(run)) return null
   return `To ${run.target?.name ?? '?'} · priority ${run.priority ?? 50}`
+}
+
+// A robot C2 sends back to a charger after its mission: where it goes or what it waits for, or null.
+export function returnLine(robot) {
+  const run = robot?.run
+  if (isRunActive(run)) return run.origin === 'return' ? `Returning to ${run.target?.name ?? 'a charger'}` : null
+  return robot?.returning?.why ? `Waiting to return to a charger: ${robot.returning.why}` : null
 }

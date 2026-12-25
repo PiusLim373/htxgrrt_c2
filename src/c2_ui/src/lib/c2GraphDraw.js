@@ -154,6 +154,33 @@ export function drawRobotMarker(ctx, s, yaw, radius, color, { ghost = false, dim
   ctx.restore()
 }
 // How far above its centre a robot marker's name sits, clear of it whichever way it faces
+// The warning sign at a robot marker's top right, filled so it reads on any map
+export function drawWarnSign(ctx, s, radius) {
+  const x = s.x + radius * 0.72
+  const y = s.y - radius * 0.62
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x, y - 10)
+  ctx.lineTo(x + 11, y + 9)
+  ctx.lineTo(x - 11, y + 9)
+  ctx.closePath()
+  ctx.strokeStyle = '#1B1328'
+  ctx.lineWidth = 5
+  ctx.stroke()
+  ctx.strokeStyle = '#FBBF24'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.fillStyle = '#FBBF24'
+  ctx.fill()
+  ctx.fillStyle = '#1B1328'
+  ctx.fillRect(x - 1.2, y - 4, 2.4, 7)
+  ctx.beginPath()
+  ctx.arc(x, y + 5.8, 1.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+}
+
 export const robotMarkerReach = (radius) => radius * 1.1 + 6
 
 export function drawNameChip(ctx, cx, bottomY, name, selected, color) {

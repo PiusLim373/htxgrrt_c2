@@ -75,6 +75,7 @@ cmd_up() {
             -e ROBOT_ID="$(id_of "$k")" -e C2_IP="$GATEWAY" -e C2_PORT="$C2_PORT" \
             -e PYTHONDONTWRITEBYTECODE=1 \
             -v /etc/localtime:/etc/localtime:ro -v "$ROOT/src/c2_mock:/app:ro" \
+            -v "$ROOT/src/mission_core:/core:ro" -e PYTHONPATH=/core \
             "$IMAGE" > /dev/null
     done
     if [ "$reg" = --register ]; then

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isBarePrefix, todayPrefix } from '../src/lib/dates.js'
-import { battery, navBadge, robotAlerts, showsCharge, routeLine } from '../src/lib/c2Status.js'
+import { battery, navBadge, robotAlerts, robotWarnings, returnLine, showsCharge, routeLine } from '../src/lib/c2Status.js'
 import { readyChecks } from '../src/lib/c2Steps.js'
 
 const loc = { ok: true, text: 'Localized on Room A' }
@@ -85,4 +85,37 @@ test('robot list line: where a running route goes and its priority', () => {
   assert.equal(routeLine({ online: true, run }), 'To POI2 · priority 75')
   assert.equal(routeLine({ online: true, run: { ...run, state: 'completed' } }), null)
   assert.equal(routeLine({ online: false, run }), null)
+})
+
+const robotOf = (over = {}, status = {}) => ({
+  robot_id: 'r1', online: true, maps_ok: true, mission: null, run: null,
+  status: { navigation_state: 'idle', localization_status: 'localized', current_map_id: 'm1', walking_enabled: true, is_paused: false, ...status },
+  ...over,
+})
+const where = { graphMaps: ['m1'], label: (m) => m }
+
+test('the warning sign: a mission waiting for someone comes first, even with the robot offline', () => {
+  assert.deepEqual(robotWarnings(robotOf(), where), [])
+  const mission = { label: 'Patrol #3', need: true }
+  assert.deepEqual(robotWarnings(robotOf({ mission }), where), ['Patrol #3: Request Intervention'])
+  assert.deepEqual(robotWarnings(robotOf({ mission, online: false }), where), ['Patrol #3: Request Intervention'])
+  assert.equal(robotWarnings(robotOf({ mission, maps_ok: false }), where).length, 2)
+})
+
+test('the warning sign: what stops a route, the same for every robot; not what the badge says', () => {
+  assert.equal(robotWarnings(robotOf({ maps_ok: false }), where).length, 1)
+  assert.equal(robotWarnings(robotOf({}, { walking_enabled: false }), where).length, 1)
+  assert.match(robotWarnings(robotOf({}, { localization_status: 'failed' }), where)[0], /localize/)
+  assert.deepEqual(robotWarnings(robotOf({}, { is_paused: true, navigation_state: 'paused' }), where), [])
+  assert.deepEqual(robotWarnings(robotOf({}, { localization_status: 'pending', navigation_state: 'map_switching' }), where), [])
+  assert.deepEqual(robotWarnings(robotOf({ online: false }), where), [])
+})
+
+test('a robot on its way back to a charger, or waiting to go, says so', () => {
+  const run = { origin: 'return', state: 'executing', target: { name: 'Charger 2' } }
+  assert.equal(returnLine({ online: true, run }), 'Returning to Charger 2')
+  assert.equal(returnLine({ online: true, run: { ...run, state: 'completed' } }), null)
+  assert.equal(returnLine({ online: true, run: { ...run, origin: 'operator' } }), null)
+  assert.equal(returnLine({ online: true, run: null, returning: { why: 'No free charger.' } }), 'Waiting to return to a charger: No free charger.')
+  assert.equal(returnLine({ online: true, run: null, returning: { why: '' } }), null)
 })

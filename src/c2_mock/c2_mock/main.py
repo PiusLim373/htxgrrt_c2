@@ -16,10 +16,12 @@ def config_from_env(env):
         if not env.get(key):
             sys.exit(f'c2_mock: {key} is required')
     cameras = tuple(c.strip() for c in env.get('MOCK_CAMERAS', 'front').split(',') if c.strip())
-    cfg = Config(robot_id=env['ROBOT_ID'], cameras=cameras,
+    skills = tuple(s.strip() for s in env.get('MOCK_SKILLS', 'va,sound').split(',') if s.strip())
+    cfg = Config(robot_id=env['ROBOT_ID'], cameras=cameras, skills=skills,
                  vmax=float(env.get('MOCK_VMAX', 0.5)), wmax=float(env.get('MOCK_WMAX', 1.0)))
     link = LinkConfig(c2_ip=env['C2_IP'], c2_port=int(env.get('C2_PORT', 3010)),
-                      ui_port=int(env.get('UI_PORT', 3001)))
+                      ui_port=int(env.get('UI_PORT', 3001)),
+                      missions_dir=env.get('MISSIONS_DIR', LinkConfig.missions_dir))
     return cfg, link
 
 
@@ -48,6 +50,7 @@ def main():
         now = time.monotonic()
         robot.tick(now - prev)
         prev = now
+        link.tick()
         link.publish_status()
     link.shutdown()
     print(f'c2_mock {cfg.robot_id}: stopped', flush=True)

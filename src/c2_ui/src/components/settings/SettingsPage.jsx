@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Btn, Card, Page, Segmented, fieldStyle } from '../ui/Page'
 import { MoonIcon, SunIcon } from '../ui/Icons'
-import { logsMeta, setLogRetention } from '../../services/fleetApi'
+import { logsMeta, readAutoReturn, setAutoReturn, setLogRetention } from '../../services/fleetApi'
 
 const THEMES = [
   { id: 'dark', label: 'Dark', icon: MoonIcon },
   { id: 'light', label: 'Light', icon: SunIcon },
 ]
+const ON_OFF = [{ id: true, label: 'On' }, { id: false, label: 'Off' }]
 const RETENTION_PRESETS = [7, 30, 90, 365]
 
 function Row({ label, hint, children }) {
@@ -73,6 +74,23 @@ function Retention() {
   )
 }
 
+// Robots go to the nearest free charger once their mission is over (c2_fleet returns.py)
+function AutoReturn() {
+  const [on, setOn] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => { readAutoReturn().then((r) => setOn(r.enabled)).catch((err) => setError(`Setting unavailable: ${err.message}`)) }, [])
+  const change = (enabled) => {
+    setError('')
+    setAutoReturn(enabled).then((r) => setOn(r.enabled)).catch((err) => setError(`Not saved: ${err.message}`))
+  }
+  return (
+    <Row label="Return to a charger after a mission" hint="Robots go to the nearest free charger when a mission completes or is cancelled. Cancel the route back, or send the robot somewhere else, and it stays there.">
+      <Segmented label="Return to a charger after a mission" value={on} options={ON_OFF} onChange={change} />
+      {error && <span role="alert" style={{ flexBasis: '100%', fontSize: 11.5, color: 'var(--danger)' }}>{error}</span>}
+    </Row>
+  )
+}
+
 export function SettingsPage({ theme, onTheme }) {
   return (
     <Page title="Settings" subtitle="How C2 looks and what it keeps. Robots are managed on the Fleet page." width={820}>
@@ -80,6 +98,9 @@ export function SettingsPage({ theme, onTheme }) {
         <Row label="Theme" hint="Applies to this browser only.">
           <Segmented label="Theme" value={theme} options={THEMES} onChange={onTheme} />
         </Row>
+      </Card>
+      <Card title="Robots">
+        <AutoReturn />
       </Card>
       <Card title="Logs">
         <Retention />

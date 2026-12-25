@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,13 +17,16 @@ from c2_fleet.config import Settings
 from c2_fleet.event_log import EventLog, StatusWatcher
 from c2_fleet.gateway.mqtt import MqttGateway
 from c2_fleet.graph_source import GraphSource
+from c2_fleet.missions import MissionEngine
 from c2_fleet.registry import RobotRegistry
 from c2_fleet.runs import RunExecutor
+from c2_fleet.schedules import Scheduler
 
 log = logging.getLogger('c2_fleet')
 
 WATCH_PERIOD_SEC = 1.0
 TRAFFIC_PERIOD_SEC = 0.5
+MISSION_PERIOD_SEC = 0.5
 
 
 async def watch_loop(registry, watcher):
@@ -45,8 +49,18 @@ async def traffic_loop(executor):
         await asyncio.sleep(TRAFFIC_PERIOD_SEC)
 
 
+async def mission_loop(missions):
+    """Queued missions get their robots here."""
+    while True:
+        try:
+            await missions.tick()
+        except Exception:  # noqa: BLE001  a bad tick must not stop the next
+            log.exception('mission tick failed')
+        await asyncio.sleep(MISSION_PERIOD_SEC)
+
+
 def create_app(settings, registry=None, gateway=None, active_graph=None, executor=None,
-               event_log=None, map_label=None):
+               event_log=None, map_label=None, missions=None, scheduler=None):
     client = MongoClient(settings.mongo_url, serverSelectionTimeoutMS=2000)
     if registry is None:
         registry = RobotRegistry(stale_sec=settings.stale_sec)
@@ -58,6 +72,11 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
         registry.add_listeners(status=watcher.on_status, connection=watcher.on_connection)
         if executor is not None:
             executor.event_log = event_log
+        for part in (missions, scheduler):
+            if part is not None:
+                part.event_log = event_log
+    if missions is not None and gateway is not None:
+        gateway.on_report = missions.on_report
 
     def mongo_ok():
         try:
@@ -77,6 +96,19 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
                 await executor.load()
             except Exception as exc:  # noqa: BLE001  start without the saved runs
                 log.warning('runs not loaded from Mongo: %s', exc)
+        loops = []
+        if missions:
+            try:
+                await missions.load()   # after the runs: a mission picks its route up again
+                loops.append(asyncio.create_task(mission_loop(missions)))
+            except Exception as exc:  # noqa: BLE001  start without the saved missions
+                log.warning('missions not loaded from Mongo: %s', exc)
+        if scheduler:
+            try:
+                scheduler.load()
+                loops.append(asyncio.create_task(scheduler.run()))
+            except Exception as exc:  # noqa: BLE001  start without the schedules
+                log.warning('schedules not loaded from Mongo: %s', exc)
         watching = None
         trafficking = asyncio.create_task(traffic_loop(executor)) if executor else None
         if event_log is not None:
@@ -94,6 +126,8 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
             watching.cancel()
         if trafficking:
             trafficking.cancel()
+        for task in loops:
+            task.cancel()
         if event_log is not None:
             event_log.stop()
         client.close()
@@ -105,6 +139,8 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
     app.state.gateway = gateway
     app.state.active_graph = active_graph
     app.state.executor = executor
+    app.state.missions = missions
+    app.state.scheduler = scheduler
     app.state.event_log = event_log
     app.state.watcher = watcher
 
@@ -134,9 +170,14 @@ def production_app(settings):
     graphs = GraphSource(db, settings.maps_dir)
     executor = RunExecutor(registry, gateway, graphs, collection=db['runs'],
                            startup_grace=settings.stale_sec)
+    missions = MissionEngine(registry, gateway, executor,
+                             lambda wid: db['workflows'].find_one({'_id': wid}),
+                             collection=db['missions'], settings=db['settings'],
+                             photos_dir=settings.photos_dir)
+    scheduler = Scheduler(missions, ZoneInfo(settings.tz), collection=db['schedules'])
     return create_app(settings, registry=registry, gateway=gateway, active_graph=active.current,
                       executor=executor, event_log=EventLog(db['logs'], db['settings']),
-                      map_label=graphs.map_label)
+                      map_label=graphs.map_label, missions=missions, scheduler=scheduler)
 
 
 app = production_app(Settings.from_env())

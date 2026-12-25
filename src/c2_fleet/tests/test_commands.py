@@ -46,7 +46,7 @@ class FakeGateway:
 
 def test_timeouts():
     assert TIMEOUTS == {'relocalize': 70, 'navplan': 25, 'pause': 8, 'cancel': 8, 'photos': 20,
-                        'station_release': 8}
+                        'station_release': 8, 'mission': 10}
 
 
 @pytest.mark.parametrize('v, kind, reason', [

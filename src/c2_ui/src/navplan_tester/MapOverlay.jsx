@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useThemeTick } from '../hooks/useThemeTick'
 import { worldToScreen } from '../lib/c2Coords'
-import { drawNameChip, drawRobotMarker, robotMarkerReach } from '../lib/c2GraphDraw'
+import { drawNameChip, drawRobotMarker, drawWarnSign, robotMarkerReach } from '../lib/c2GraphDraw'
 
 // Deliberately NOT a theme token. The accent colours are tuned to sit quietly inside the UI,
 // which is the opposite of what live sensor data wants -- and the map underneath is greyscale
@@ -24,7 +24,7 @@ const NO_OTHERS = []
 // and wheel event with the canvas underneath, so its interaction model is untouched.
 //
 // Draws, bottom to top: route links, scan points, the relocalize ghost marker.
-// others: [{ robot_id, position, yaw, color }] on this map, drawn smaller and dimmer with their id.
+// others: [{ robot_id, position, yaw, color, warn }] on this map, drawn smaller and dimmer with their id.
 export function MapOverlay({ info, view, size, robot, waypoints, scan, ghost, others = NO_OTHERS }) {
   const canvasRef = useRef(null)
   const themeTick = useThemeTick()
@@ -125,6 +125,7 @@ export function MapOverlay({ info, view, size, robot, waypoints, scan, ghost, ot
       const ahead = toScreen(o.position.x + Math.cos(o.yaw ?? 0), o.position.y + Math.sin(o.yaw ?? 0))
       drawRobotMarker(ctx, s, Math.atan2(s.y - ahead.y, ahead.x - s.x), OTHER_ROBOT_PX, color, { dim: true })
       drawNameChip(ctx, s.x, s.y - robotMarkerReach(OTHER_ROBOT_PX), o.robot_id, false, color)
+      if (o.warn) drawWarnSign(ctx, s, OTHER_ROBOT_PX)
     }
   }, [info, view, size, robot, waypoints, scan, ghost, others, themeTick])
 

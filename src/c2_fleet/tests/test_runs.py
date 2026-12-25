@@ -587,7 +587,7 @@ class LogRecorder:
         self.entries = []
 
     def add(self, robot_id, severity, kind, message, source='robot', run_id=None, data=None,
-            at=None):
+            at=None, mission_id=None):
         self.entries.append((severity, kind, message, source, run_id))
 
 

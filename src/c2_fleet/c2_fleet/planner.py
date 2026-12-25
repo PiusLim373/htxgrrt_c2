@@ -178,7 +178,11 @@ def plan_route(pins, links, robot, target_id, grid_for, map_label=lambda m: m):
     entry, entry_dist, robot_leg = None, INF, None
     by_straight = sorted(((math.hypot(p['x'] - robot['x'], p['y'] - robot['y']), p) for p in here),
                          key=lambda u: u[0])
-    for straight, p in by_straight:
+    near, pin = by_straight[0]
+    if near < AT_PIN_M:
+        # It stands there, however close the pin is to a wall
+        entry, entry_dist, robot_leg = pin, near, [{'x': q['x'], 'y': q['y']} for q in (robot, pin)]
+    for straight, p in by_straight if entry is None else ():
         if straight >= entry_dist:
             break
         way = way_between(robot, p, robot_grid['grid'], robot_grid['info'], **ROBOT_LEG)

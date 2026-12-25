@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import math
 import time
 from typing import Annotated, Literal
@@ -15,13 +16,16 @@ from c2_fleet.commands import (
     TIMEOUTS, CommandTimeout, GatewayDown, blocker, in_active_graph)
 from c2_fleet.event_log import KINDS, MAX_RETENTION_DAYS, SEVERITIES
 from c2_fleet.maps import maps_hash
+from c2_fleet.missions import FINAL, MissionRefused
 from c2_fleet.photos import MAX_UPLOAD_BYTES, safe_id, save_set
 from c2_fleet.pins import display_name
 from c2_fleet.runs import RunRefused
+from c2_fleet.schedules import BadSchedule
 
 router = APIRouter()
 
 WS_PERIOD_SEC = 0.2
+SHOT_RE = re.compile(r'^(shot|incident)_[0-9]{1,6}$')
 
 
 CameraKey = Annotated[str, StringConstraints(pattern=r'^[A-Za-z0-9_]{1,32}$')]
@@ -34,6 +38,8 @@ class Handshake(BaseModel):
     ui_port: int = Field(ge=1, le=65535)
     rosbridge_port: int = Field(ge=1, le=65535)
     cameras: list[CameraKey] = Field(default=[], max_length=16)
+    # What only some robots have: mission (they can run missions), va, sound
+    skills: list[CameraKey] = Field(default=[], max_length=16)
 
 
 class Relocalize(BaseModel):
@@ -68,12 +74,59 @@ class PhotosBody(BaseModel):
     pin_id: PinId
 
 
+BlockId = Annotated[str, StringConstraints(pattern=r'^[A-Za-z0-9_]{1,64}$')]
+Priority = Annotated[int, Field(ge=0, le=100)]
+
+
+class MissionPlan(BaseModel):
+    workflow_id: str = Field(min_length=1, max_length=64)
+    pins: dict[BlockId, PinId] = {}
+
+
+class NewMission(MissionPlan):
+    robot_id: str | None = None
+    priority: Priority | None = None
+
+
+class Resume(BaseModel):
+    skip: bool = False
+
+
+class When(BaseModel):
+    model_config = {'populate_by_name': True}
+
+    repeat: str
+    days: list[int] = Field(default=[], max_length=31)
+    first: str = Field(alias='from', max_length=10)
+    until: str | None = None
+    time: str
+    every_min: int | None = None
+    to_time: str | None = None
+
+
+class ScheduleBody(MissionPlan):
+    name: str = Field(max_length=80)
+    robot_id: str | None = None
+    priority: Priority = 50
+    enabled: bool = True
+    when: When
+
+
+class Skip(BaseModel):
+    at: float
+    skip: bool = True
+
+
 class AddRobot(BaseModel):
     ip: str = Field(min_length=1, max_length=64)
 
 
 class Retention(BaseModel):
     days: int = Field(ge=1, le=MAX_RETENTION_DAYS)
+
+
+class AutoReturnBody(BaseModel):
+    enabled: bool
 
 
 def note(state, robot_id, severity, kind, message, **kw):
@@ -129,7 +182,7 @@ def handshake(body: Handshake, request: Request):
     map_ids = graph['map_ids'] if graph else []
     state.registry.handshake(body.robot_id, body.robot_info, ip, body.ui_port,
                              body.rosbridge_port, now, graph_id=graph_id, graph_name=graph_name,
-                             cameras=body.cameras)
+                             cameras=body.cameras, skills=body.skills)
     note(state, body.robot_id, 'info', 'connection',
          f'Handshake from {ip}: connected to C2' + (f', graph {graph_name}' if graph_name else ''),
          at=now)
@@ -145,9 +198,11 @@ def handshake(body: Handshake, request: Request):
 
 
 def with_run(state, view, now):
-    """A registry view plus its robot's run (active, or ended under a minute ago)."""
+    """A registry view plus its robot's run (active, or ended under a minute ago) and mission."""
     ex = state.executor
+    view['mission'] = ex.mission_of(view['robot_id']) if ex else None
     view['run'] = ex.view_for(view['robot_id'], now) if ex else None
+    view['returning'] = state.missions.returns.view(view['robot_id']) if state.missions else None
     return view
 
 
@@ -283,6 +338,7 @@ async def cancel(robot_id: str, request: Request):
     ex = state.executor
     if ex is None:
         return await logged_command(state, robot_id, 'cancel', {}, 'Cancel sent')
+    ex.on_operator(robot_id)
     try:
         reply = await ex.cancel(robot_id)
     except (RunRefused, GatewayDown, CommandTimeout) as exc:
@@ -346,13 +402,167 @@ async def get_run(run_id: str, request: Request):
     return run
 
 
+# -- missions -------------------------------------------------------------------------
+
+def missions_or_503(state):
+    if state.missions is None:
+        raise HTTPException(status_code=503, detail='C2 runs no missions')
+    return state.missions
+
+
+def as_http(exc):
+    if isinstance(exc, LookupError):
+        return HTTPException(status_code=404, detail=str(exc.args[0]))
+    return HTTPException(status_code=409 if isinstance(exc, MissionRefused) else 400,
+                         detail=str(exc))
+
+
+# Async on purpose, like the runs: missions change on the event loop
+@router.post('/missions', status_code=201)
+async def new_mission(body: NewMission, request: Request):
+    try:
+        return missions_or_503(request.app.state).create(body.workflow_id, body.pins,
+                                                         body.robot_id, body.priority)
+    except MissionRefused as exc:
+        raise as_http(exc) from exc
+
+
+@router.post('/missions/candidates')
+async def mission_candidates(body: MissionPlan, request: Request):
+    """Which robots could take it now, best first, and why the others can't."""
+    try:
+        return await missions_or_503(request.app.state).candidates(body.workflow_id, body.pins)
+    except MissionRefused as exc:
+        raise as_http(exc) from exc
+
+
+@router.get('/missions')
+async def mission_history(request: Request,
+                          robot: Annotated[list[str] | None, Query()] = None,
+                          state: Annotated[list[Literal[FINAL]] | None, Query()] = None,
+                          workflow: str | None = None, since: float | None = None,
+                          until: float | None = None,
+                          q: Annotated[str | None, Query(max_length=200)] = None,
+                          before: str | None = None, limit: int = Query(50, ge=1, le=200)):
+    """Ended missions, newest first: {missions, next}."""
+    try:
+        return missions_or_503(request.app.state).history(
+            robots=robot, states=state, workflow=workflow, since=since, until=until, text=q,
+            before=before, limit=limit)
+    except ValueError as exc:
+        raise as_http(exc) from exc
+
+
+@router.get('/missions/{mission_id}')
+async def get_mission(mission_id: str, request: Request):
+    m = missions_or_503(request.app.state).get(mission_id)
+    if m is None:
+        raise HTTPException(status_code=404, detail='unknown mission')
+    return m
+
+
+@router.post('/missions/{mission_id}/pause')
+async def pause_mission(mission_id: str, request: Request):
+    try:
+        return await missions_or_503(request.app.state).pause(mission_id)
+    except (MissionRefused, LookupError) as exc:
+        raise as_http(exc) from exc
+
+
+@router.post('/missions/{mission_id}/resume')
+async def resume_mission(mission_id: str, body: Resume, request: Request):
+    """The current skill again, or the next one (skip). Also resolves an intervention."""
+    try:
+        return await missions_or_503(request.app.state).resume(mission_id, skip=body.skip)
+    except (MissionRefused, LookupError) as exc:
+        raise as_http(exc) from exc
+
+
+@router.post('/missions/{mission_id}/cancel')
+async def cancel_mission(mission_id: str, request: Request):
+    try:
+        return await missions_or_503(request.app.state).cancel(mission_id)
+    except (MissionRefused, LookupError) as exc:
+        raise as_http(exc) from exc
+
+
+# -- schedules ------------------------------------------------------------------------
+
+def scheduler_or_503(state):
+    if state.scheduler is None:
+        raise HTTPException(status_code=503, detail='C2 runs no schedules')
+    return state.scheduler
+
+
+def schedule_body(body):
+    return {**body.model_dump(exclude={'when'}), 'when': body.when.model_dump(by_alias=True)}
+
+
+@router.get('/settings/auto-return')
+async def auto_return(request: Request):
+    return {'enabled': missions_or_503(request.app.state).returns.enabled}
+
+
+@router.put('/settings/auto-return')
+async def set_auto_return(body: AutoReturnBody, request: Request):
+    returns = missions_or_503(request.app.state).returns
+    returns.set_enabled(body.enabled)
+    return {'enabled': returns.enabled}
+
+
+@router.get('/schedules')
+async def schedules(request: Request):
+    return scheduler_or_503(request.app.state).list()
+
+
+@router.post('/schedules', status_code=201)
+async def add_schedule(body: ScheduleBody, request: Request):
+    try:
+        return scheduler_or_503(request.app.state).save(None, schedule_body(body))
+    except BadSchedule as exc:
+        raise as_http(exc) from exc
+
+
+@router.get('/schedules/calendar')
+async def calendar(request: Request, start: float, end: float):
+    """What will start in [start, end) and the missions schedules started in it."""
+    if not 0 < end - start <= 100 * 86400:
+        raise HTTPException(status_code=400, detail='bad range')
+    state = request.app.state
+    return {'starts': scheduler_or_503(state).calendar(start, end),
+            'missions': missions_or_503(state).scheduled(start, end)}
+
+
+@router.put('/schedules/{schedule_id}')
+async def change_schedule(schedule_id: str, body: ScheduleBody, request: Request):
+    try:
+        return scheduler_or_503(request.app.state).save(schedule_id, schedule_body(body))
+    except (BadSchedule, LookupError) as exc:
+        raise as_http(exc) from exc
+
+
+@router.post('/schedules/{schedule_id}/skip')
+async def skip_start(schedule_id: str, body: Skip, request: Request):
+    """Leave one start out, or put it back."""
+    try:
+        return scheduler_or_503(request.app.state).skip(schedule_id, body.at, on=body.skip)
+    except (BadSchedule, LookupError) as exc:
+        raise as_http(exc) from exc
+
+
+@router.delete('/schedules/{schedule_id}', status_code=204)
+async def delete_schedule(schedule_id: str, request: Request):
+    try:
+        scheduler_or_503(request.app.state).remove(schedule_id)
+    except LookupError as exc:
+        raise as_http(exc) from exc
+    return Response(status_code=204)
+
+
 # -- photos -------------------------------------------------------------------------
 
-@router.post('/photos/{token}')
-async def upload_photos(token: str, request: Request):
-    """The robot's frames for the pin its one-time token names."""
-    state = request.app.state
-    ex = executor_or_503(state)
+async def read_upload(request):
+    """The JSON object a robot sends with its photos; HTTPException when too large or not one."""
     size = request.headers.get('content-length')
     if size and size.isdigit() and int(size) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail='upload too large')
@@ -361,16 +571,66 @@ async def upload_photos(token: str, request: Request):
         body += chunk
         if len(body) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail='upload too large')
+
+    def parsed():
+        try:
+            data = json.loads(body)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not isinstance(data, dict):
+            raise HTTPException(status_code=400, detail='not a JSON object')
+        return data
+    return parsed
+
+
+@router.post('/photos/{token}')
+async def upload_photos(token: str, request: Request):
+    """The robot's frames for the pin its one-time token names."""
+    state = request.app.state
+    ex = executor_or_503(state)
+    parsed = await read_upload(request)
     grant = ex.tokens.take(token, robot_host(request), time.time())
     if grant is None:
         raise HTTPException(status_code=403, detail='bad or expired photo token')
+    data = parsed()
     try:
-        data = json.loads(body)
-        frames = data.get('frames') if isinstance(data, dict) else None
         saved = await asyncio.to_thread(save_set, state.settings.photos_dir, grant['graph_id'],
-                                        grant['pin_id'], frames, time.time())
-    except ValueError as exc:   # bad JSON included
+                                        grant['pin_id'], data.get('frames'), time.time())
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {'saved': saved}
+
+
+@router.post('/missions/{mission_id}/photos/{key}')
+async def upload_mission_photos(mission_id: str, key: str, request: Request):
+    """Photos of a mission, whenever its robot gets them through. At a POI they are its photos too,
+    unless it has newer ones."""
+    state = request.app.state
+    missions = missions_or_503(state)
+    data = (await read_upload(request))()
+    now = time.time()
+    if not SHOT_RE.match(key):
+        raise HTTPException(status_code=400, detail='bad photo key')
+    m = missions.get(mission_id)
+    if m is None:
+        raise HTTPException(status_code=404, detail='unknown mission')
+    robot = state.registry.get(m['robot_id'], now) if m['robot_id'] else None
+    if robot is None or robot['ip'] != robot_host(request):
+        if robot is not None:
+            state.registry.moved(m['robot_id'], robot_host(request), now)
+        raise HTTPException(status_code=403, detail='not the robot of that mission')
+    try:
+        ago = max(0.0, float(data['sent_at']) - float(data['at']))
+        at = min(now, missions.taken_at(mission_id, key) or now - ago)
+        pin_id = missions.poi_at(data.get('pose'))
+        folder = state.settings.photos_dir
+        saved = await asyncio.to_thread(save_set, folder, mission_id, key, data.get('frames'), at)
+        if pin_id:
+            await asyncio.to_thread(save_set, folder, m['graph_id'], pin_id, data['frames'], at,
+                                    True)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f'bad upload: {exc}') from exc
+    missions.uploaded(mission_id, key)
     return {'saved': saved}
 
 
@@ -412,13 +672,14 @@ def logs(request: Request,
          kind: Annotated[list[str] | None, Query()] = None,
          since: float | None = None, until: float | None = None,
          q: Annotated[str | None, Query(max_length=200)] = None,
-         run_id: str | None = None, before: str | None = None, after: str | None = None,
+         run_id: str | None = None, mission_id: str | None = None,
+         before: str | None = None, after: str | None = None,
          limit: int = Query(200, ge=1, le=500)):
     """Entries newest first: {entries, next}. Sync: Mongo reads run in the thread pool."""
     try:
         return event_log_or_503(request.app.state).query(
             robots=robot, since=since, until=until, severities=severity, kinds=kind, text=q,
-            run_id=run_id, before=before, after=after, limit=limit)
+            run_id=run_id, mission_id=mission_id, before=before, after=after, limit=limit)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -458,6 +719,8 @@ async def ws(websocket: WebSocket):
         while True:
             ex = state.executor
             await websocket.send_json({'robots': robot_views(state, time.time()),
+                                       'missions': state.missions.summaries()
+                                       if state.missions else [],
                                        'traffic': ex.traffic_view() if ex else {'held': []}})
             await asyncio.sleep(WS_PERIOD_SEC)
     except (WebSocketDisconnect, RuntimeError):

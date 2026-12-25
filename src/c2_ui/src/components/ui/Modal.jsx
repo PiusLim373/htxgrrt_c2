@@ -29,7 +29,7 @@ export function Modal({ open, title, onClose, width = 460, children, footer }) {
 }
 
 // Yes / no on top of Modal.
-export function ConfirmModal({ open, title, body, confirmLabel = 'Confirm', danger = false, busy = false, onConfirm, onCancel }) {
+export function ConfirmModal({ open, title, body, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, busy = false, onConfirm, onCancel }) {
   return (
     <Modal
       open={open}
@@ -37,7 +37,7 @@ export function ConfirmModal({ open, title, body, confirmLabel = 'Confirm', dang
       onClose={onCancel}
       footer={(
         <>
-          <button className="btn-icon" style={{ padding: '6px 14px' }} onClick={onCancel} disabled={busy}>Cancel</button>
+          <button className="btn-icon" style={{ padding: '6px 14px' }} onClick={onCancel} disabled={busy}>{cancelLabel}</button>
           <button
             className="btn-icon"
             style={{ padding: '6px 14px', ...(danger ? { borderColor: '#DC2626', color: '#F87171' } : { borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }) }}

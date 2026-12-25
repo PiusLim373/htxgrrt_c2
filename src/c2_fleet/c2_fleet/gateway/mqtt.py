@@ -4,6 +4,7 @@
     htxgrrt/v1/<robot_id>/connection   {"state": "online" | "offline"} (retained, last will)
     htxgrrt/v1/<robot_id>/cmd/<kind>   {"request_id", ...args} (QoS 1, expires after 10 s)
     htxgrrt/v1/<robot_id>/reply        {"request_id", "success", "message", ...}
+    htxgrrt/v1/<robot_id>/mission      what the robot's mission is at (QoS 1, until confirmed)
 
 paho runs its own thread and reconnects on its own; replies reach the waiting coroutine
 through its event loop.
@@ -26,7 +27,7 @@ from c2_fleet.commands import CommandTimeout, GatewayDown
 log = logging.getLogger('c2_fleet.mqtt')
 
 PREFIX = 'htxgrrt/v1'
-LEAVES = ('status', 'connection', 'reply')
+LEAVES = ('status', 'connection', 'reply', 'mission')
 COMMAND_EXPIRY_SEC = 10
 ROBOT_ID_RE = re.compile(r'^[A-Za-z0-9_]{1,64}$')
 
@@ -50,6 +51,7 @@ class MqttGateway:
         self._connected = False
         self._lock = threading.Lock()
         self._waiting = {}   # request_id -> future
+        self.on_report = None   # (robot_id, data), called on the MQTT thread
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id,
                                    protocol=mqtt.MQTTv5)
         self._client.on_connect = self._on_connect
@@ -90,6 +92,16 @@ class MqttGateway:
         finally:
             with self._lock:
                 self._waiting.pop(request_id, None)
+
+    def publish(self, robot_id, kind, args):
+        """Send a command nobody answers; lost when C2 is not connected."""
+        if not self._connected:
+            return
+        props = Properties(PacketTypes.PUBLISH)
+        props.MessageExpiryInterval = COMMAND_EXPIRY_SEC
+        self._client.publish(f'{PREFIX}/{robot_id}/cmd/{kind}',
+                             json.dumps({'request_id': uuid.uuid4().hex, **args}), qos=1,
+                             properties=props)
 
     def _on_reply(self, data):
         with self._lock:
@@ -134,5 +146,8 @@ class MqttGateway:
             self._registry.on_status(robot_id, data, now)
         elif leaf == 'reply':
             self._on_reply(data)
+        elif leaf == 'mission':
+            if self.on_report:
+                self.on_report(robot_id, data)
         else:
             self._registry.on_connection(robot_id, str(data.get('state', '')))

@@ -3,7 +3,7 @@ import { returnLine } from '../../lib/c2Status'
 import { NavBadge, Note, RobotWarn, RUN_TONE, TEXT_TONE } from './ui'
 
 // A robot that is not the selected one: its name, where it is or goes, its state, Pause and Cancel.
-export function RobotRow({ robot: r, onSelect, mapLabel, onPause, onCancel, onRelease, onCharge, chargeBlock, busy, result, warnings }) {
+export function RobotRow({ robot: r, onSelect, mapLabel, onPause, onCancel, onRelease, onCharge, chargeBlock, busy, result, warnings, cameraButton }) {
   const live = Boolean(r.online)
   const mapId = live ? r.status?.current_map_id : null
   const run = r.run
@@ -16,7 +16,10 @@ export function RobotRow({ robot: r, onSelect, mapLabel, onPause, onCancel, onRe
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span className="c2-ellipsis" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h)' }}>{r.robot_id}</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+            <span className="c2-ellipsis" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h)' }}>{r.robot_id}</span>
+            {cameraButton}
+          </span>
           <span className="c2-ellipsis" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
             {r.mission ? `${r.mission.label}: ${r.mission.need ? 'Request Intervention' : r.mission.state === 'paused' ? 'paused' : r.mission.step}` : returnLine(r) ?? (going ? `To ${run.target?.name}` : mapId ? mapLabel(mapId) : live ? 'no map' : 'no status')}
           </span>

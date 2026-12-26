@@ -9,6 +9,7 @@ import { LogsPage } from './components/logs/LogsPage'
 import { MissionAlerts } from './components/shell/MissionAlerts'
 import { HubPage } from './components/missions/HubPage'
 import { useFleet } from './services/fleet'
+import { useCameras } from './hooks/useCameras'
 import { confirmLeave } from './lib/leaveGuard'
 
 const PAGE_KEY = 'htxgrrt.c2.page'
@@ -16,6 +17,7 @@ const THEME_KEY = 'theme'
 
 export default function App() {
   const { robots, traffic, missions } = useFleet()
+  const cams = useCameras(missions)
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'dark')
   const [page, setPage] = useState(() => {
     const saved = localStorage.getItem(PAGE_KEY)
@@ -57,7 +59,7 @@ export default function App() {
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <Rail page={page} onPage={goPage} badges={{ missions: missions.filter((m) => m.need).length }} />
         <main style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', padding: 8 }}>
-          {page === 'dashboard' && <Dashboard robots={robots} traffic={traffic} onOpenMission={openMission} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
+          {page === 'dashboard' && <Dashboard robots={robots} traffic={traffic} cams={cams} onOpenMission={openMission} onOpenGraphs={() => { setMapsTab('graphs'); setPage('maps') }} />}
           {page === 'maps' && <MapsAndGraphsPage tab={mapsTab} onTab={setMapsTab} homeTick={homeTick} />}
           {page === 'missions' && <HubPage {...hub} onSection={(section) => confirmLeave(() => setHub({ section, opened: null }))} onOpenMission={openMission} missions={missions} robots={robots} />}
           {page === 'fleet' && <FleetPage robots={robots} />}

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changedPins, duration, groups, linkNote, missionQuery, needCards, photosOnRobot, startProblems, stateOf, stepState, withPins } from '../src/lib/missionView.js'
+import { changedPins, duration, groups, linkNote, logLines, missionQuery, needCards, photosOnRobot, resolutionOf, runsOf, startProblems, stateOf, stepState, withPins } from '../src/lib/missionView.js'
 
 const goto = (id, pin) => ({ id, type: 'goto', p: { pin, pin_name: 'X', mode: 'through', on_fail: 'fail' } })
 const graph = { name: 'G', pins: [{ id: 'p1', type: 'action' }, { id: 'p2', type: 'home' }] }
@@ -81,4 +81,65 @@ test('photos still on the robot', () => {
   assert.equal(photosOnRobot(m), 3)
   assert.equal(photosOnRobot({ ...m, uploaded: ['shot_1', 'shot_2', 'incident_1'] }), 0)
   assert.equal(photosOnRobot({ shots: m.shots, anomalies: [], uploaded: null }), 0)
+})
+
+// A repeat of two laps, with video analytics watching: the anomaly stopped the second Go to
+const watched = () => {
+  const blocks = [
+    { id: 'v', type: 'va', p: {}, blocks: [{ id: 's', type: 'sound', p: {} }] },
+    { id: 'r', type: 'repeat', p: { times: 2 }, blocks: [goto('a', 'p1'), { id: 'ph', type: 'photos', p: {} }] },
+  ]
+  const e = (at, text, block_id, laps = [], also = []) => ({ at, text, severity: 'info', block_id, laps, also })
+  return {
+    state: 'running', at: 'ph', blocks, laps: { r: 2 },
+    events: [
+      e(1, 'Created', null), e(2, 'Lap 1 of 2', 'r', [1]), e(3, 'Arrived', 'a', [1]), e(4, 'Taken', 'ph', [1]), e(5, 'Lap 2 of 2', 'r', [2]),
+      e(6, 'Fire', 'v', [], ['a']), e(7, 'Sound on', 's'), e(8, 'Retried', 'a', [2], ['v']), e(9, 'Arrived', 'a', [2]),
+    ],
+  }
+}
+
+test('the log names each line’s skill, and a line can be about two', () => {
+  const log = logLines(watched())
+  assert.deepEqual(log[0], { ...log[0], name: 'Mission', type: null, blocks: [], lap: '' })
+  assert.deepEqual([log[7].name, log[7].type, log[7].blocks, log[7].lap], ['Go to waypoint', 'goto', ['a', 'v'], 'Lap 2'])
+  assert.deepEqual(logLines({ blocks: [], events: [{ at: 1, text: 'x', block_id: 'gone' }] })[0].name, 'Mission')
+  const old = { state: 'completed', blocks: [goto('a', 'p1')], events: ['Arrived at X', 'Completed'].map((text, i) => ({ at: i, text, block_id: 'a' })) }
+  assert.deepEqual(logLines(old).map((l) => l.name), ['Go to waypoint', 'Mission'])
+  assert.deepEqual([...runsOf(old, 'a').lines], [0])
+})
+
+test('the lines of a skill, and when each of its runs finished', () => {
+  const m = watched()
+  const a = runsOf(m, 'a')
+  assert.deepEqual([...a.lines], [2, 5, 7, 8])
+  assert.deepEqual(a.runs, [{ lap: 'Lap 1', at: 3, line: 2, going: false }, { lap: 'Lap 2', at: 9, line: 8, going: false }])
+  assert.deepEqual(runsOf(m, 'ph').runs.map((r) => [r.lap, r.going]), [['Lap 1', false], ['Lap 2', true]])   // now, nothing logged yet
+  assert.deepEqual(runsOf(m, 'r').runs.map((r) => [r.lap, r.at, r.going]), [['Lap 1', 4, false], ['Lap 2', 9, true]])
+  assert.deepEqual([...runsOf(m, 'v').lines], [5, 6, 7])   // with what its lane did
+  assert.deepEqual(runsOf(m, 'v').runs, [{ lap: '', at: 7, line: 6, going: false }])
+  assert.deepEqual(runsOf({ ...m, events: [] }, 'v').runs, [])
+})
+
+test('laps of a repeat inside a repeat', () => {
+  const inner = { id: 'i', type: 'repeat', p: { times: 2 }, blocks: [{ id: 'w', type: 'wait', p: {} }] }
+  const e = (at, laps) => ({ at, text: 't', severity: 'info', block_id: 'w', laps, also: [] })
+  const m = { state: 'completed', at: 'w', blocks: [{ id: 'o', type: 'repeat', p: { times: 2 }, blocks: [inner] }], laps: {}, events: [e(1, [1, 1]), e(2, [1, 2]), e(3, [2, 1])] }
+  assert.deepEqual(runsOf(m, 'w').runs.map((r) => r.lap), ['Lap 1.1', 'Lap 1.2', 'Lap 2.1'])
+  assert.deepEqual(runsOf(m, 'o').runs.map((r) => [r.lap, r.at]), [['Lap 1', 2], ['Lap 2', 3]])
+})
+
+test('missions from before laps were kept', () => {
+  const m = { state: 'completed', at: 'a', blocks: [goto('a', 'p1')], laps: {}, events: [{ at: 1, text: 'x', severity: 'info', block_id: 'a' }] }
+  assert.deepEqual(runsOf(m, 'a').runs, [{ lap: '', at: 1, line: 0, going: false }])
+})
+
+test('what the operator chose, and why', () => {
+  assert.deepEqual(resolutionOf('Retried by the operator: officer: no uniform'), { how: 'Retry', why: 'officer: no uniform' })
+  assert.deepEqual(resolutionOf('Go to POI2 skipped by the operator'), { how: 'Skip', why: '' })
+  assert.deepEqual(resolutionOf('Continued by the operator'), { how: 'Continue', why: '' })
+  assert.equal(resolutionOf('Take photos failed, skipped: no camera'), null)
+  const log = (...texts) => logLines({ blocks: [], events: texts.map((text) => ({ at: 1, text, also: [] })) }).map((l) => l.resolution?.how ?? null)
+  assert.deepEqual(log('Created', 'Cancelled by the operator'), [null, null])     // nothing was asked
+  assert.deepEqual(log('Request intervention: Fire', 'Cancelled by the operator'), [null, 'Cancel mission'])
 })

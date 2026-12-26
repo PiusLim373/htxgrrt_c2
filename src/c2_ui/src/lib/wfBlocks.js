@@ -155,3 +155,21 @@ export function outcomeOf(b) {
   if (b.p.on_fail === 'fail') return 'fail'
   return b.p.on_fail === 'intervene' || b.p.on_fail === 'retry' ? 'intervene' : null
 }
+
+// What a block is set to: { value, tags, missing }. names: waypoint id -> its name now
+export function settingsOf({ type, p }, names) {
+  if (type === 'goto') {
+    const name = names.get(p.pin)
+    return {
+      value: !p.pin ? 'Choose a waypoint' : name ?? `${p.pin_name || 'Waypoint'} (missing)`, missing: !name,
+      tags: [p.mode === 'through' ? 'Go through links' : 'Go to'],
+    }
+  }
+  if (type === 'repeat') return { value: `${p.times} time${p.times === 1 ? '' : 's'}`, missing: p.times < MIN_REPEAT }
+  if (type === 'wait') return { value: `${p.sec} s`, missing: !p.sec }
+  if (type === 'photos') return { value: 'All cameras' }
+  if (type === 'ask' || type === 'notify') return { value: p.text || 'Write a message', missing: !p.text, long: true }
+  if (!p.on) return null
+  if (type === 'va') return { value: p.detect.map((d) => DETECT[d]).join(', ') || 'Choose what to look for', missing: !p.detect.length }
+  return { value: CLIPS[p.clip], tags: [PLAY[p.play]] }
+}

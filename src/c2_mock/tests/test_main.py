@@ -5,7 +5,7 @@ from c2_mock.main import config_from_env
 
 def test_env_defaults():
     cfg, link = config_from_env({'ROBOT_ID': 'mock_03', 'C2_IP': '172.30.0.1'})
-    assert cfg.robot_id == 'mock_03' and cfg.cameras == ('front',)
+    assert cfg.robot_id == 'mock_03' and cfg.cameras == ('front', 'rear', 'thermal')
     assert (cfg.vmax, cfg.wmax) == (0.5, 1.0)
     assert (link.c2_ip, link.c2_port, link.ui_port) == ('172.30.0.1', 3010, 3001)
 

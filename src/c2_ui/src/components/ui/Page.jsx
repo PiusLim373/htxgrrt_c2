@@ -41,8 +41,9 @@ export function Card({ title, hint, actions, children, pad = 14, style }) {
   )
 }
 
-// A bordered button with an icon. primary: the action the card is for. danger: red.
-export function Btn({ icon: Icon, children, primary, danger, small, style, ...rest }) {
+// A bordered button with an icon. primary: the action the card is for; solid: the one thing to
+// do here. danger: red.
+export function Btn({ icon: Icon, children, primary, solid, danger, small, style, ...rest }) {
   const color = danger ? 'var(--danger)' : undefined
   return (
     <button
@@ -55,6 +56,7 @@ export function Btn({ icon: Icon, children, primary, danger, small, style, ...re
           borderColor: 'var(--accent-bright)', color: 'var(--text-h)',
           background: 'color-mix(in srgb, var(--accent-bright) 22%, transparent)',
         }),
+        ...(solid && { borderColor: 'var(--accent-bright)', background: 'var(--accent-bright)', color: '#fff', fontWeight: 600, justifyContent: 'center' }),
         ...(danger && { color, borderColor: `color-mix(in srgb, ${color} 55%, transparent)` }),
         ...style,
       }}

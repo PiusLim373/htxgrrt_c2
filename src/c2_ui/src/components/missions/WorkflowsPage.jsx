@@ -4,24 +4,10 @@ import { WarnIcon } from '../ui/Icons'
 import { Pill } from '../ui/Page'
 import { Card, CardGrid } from '../maps/CardGrid'
 import { ago, small } from '../maps/table'
-import { copyBlocks, newWorkflowId, walk } from '../../lib/wfBlocks'
+import { copyBlocks, newWorkflowId } from '../../lib/wfBlocks'
 import { problems } from '../../lib/wfCheck'
-import { SkillIcon } from './SkillIcon'
+import { SkillStrip } from './SkillStrip'
 import { WorkflowEditor } from './WorkflowEditor'
-
-const MAX_ICONS = 14
-
-function SkillStrip({ blocks }) {
-  const list = []
-  walk(blocks, (b) => list.push(b))
-  return (
-    <div style={{ width: '100%', height: '100%', display: 'flex', flexWrap: 'wrap', gap: 5, alignContent: 'center', justifyContent: 'center', padding: 12 }}>
-      {list.slice(0, MAX_ICONS).map((b) => <SkillIcon key={b.id} type={b.type} off={b.p.on === false} size={26} />)}
-      {list.length > MAX_ICONS && <span style={{ fontSize: 11, alignSelf: 'center' }}>+{list.length - MAX_ICONS}</span>}
-      {!list.length && <span style={{ fontSize: 11.5, color: 'var(--text-dim)', alignSelf: 'center' }}>No skills yet</span>}
-    </div>
-  )
-}
 
 // The workflows of the active graph; those of other graphs on request.
 // store: useWorkflows(). onStart(workflow): start a mission from it.

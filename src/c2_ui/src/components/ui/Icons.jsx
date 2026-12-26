@@ -58,6 +58,20 @@ export const BoltIcon = (p) => (
     <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
   </Svg>
 )
+// On to the next one
+export const SkipIcon = (p) => (
+  <Svg {...p}>
+    <path d="m6 5 9 7-9 7zM18.5 5v14" />
+  </Svg>
+)
+
+export const RobotIcon = (p) => (
+  <Svg {...p}>
+    <rect x="4" y="8" width="16" height="11" rx="2" />
+    <path d="M12 8V4M9 13h.01M15 13h.01" />
+  </Svg>
+)
+
 export const StopIcon = (p) => (
   <Svg {...p}>
     <rect x="5.5" y="5.5" width="13" height="13" rx="1.5" fill="currentColor" />
@@ -383,5 +397,34 @@ export const FlagIcon = (p) => (
 export const DownloadIcon = (p) => (
   <Svg {...p}>
     <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" />
+  </Svg>
+)
+
+// A video camera: a robot's live view.
+export const VideoIcon = (p) => (
+  <Svg {...p}>
+    <rect x="2.5" y="6" width="13" height="12" rx="2" />
+    <path d="m15.5 10.5 6-3.5v10l-6-3.5" />
+  </Svg>
+)
+
+export const VideoOffIcon = (p) => (
+  <Svg {...p}>
+    <rect x="2.5" y="6" width="13" height="12" rx="2" />
+    <path d="m15.5 10.5 6-3.5v10l-6-3.5" />
+    <path d="M3 3l18 18" />
+  </Svg>
+)
+
+export const ExpandIcon = (p) => (
+  <Svg {...p}>
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  </Svg>
+)
+
+// Something that can be dragged.
+export const GripIcon = (p) => (
+  <Svg {...p}>
+    <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="3" />
   </Svg>
 )

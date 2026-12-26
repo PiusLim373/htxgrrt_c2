@@ -21,9 +21,14 @@ import { MapOverlay } from '../navplan_tester/MapOverlay'
 import { FleetPanel } from './dashboard/FleetPanel'
 import { RobotDetails } from './dashboard/RobotDetails'
 import { SendPopover } from './dashboard/SendPopover'
-import { MapTools } from './dashboard/MapTools'
+import { MapTools, Tool } from './dashboard/MapTools'
+import { CameraButton } from './cameras/CameraButton'
+import { CameraDock } from './cameras/CameraDock'
+import { CameraFocus } from './cameras/CameraFocus'
+import { DOCK } from '../lib/cameras'
+import { ResizeHandle } from './ui/ResizeHandle'
 import { MapTag, ViewMenu } from './ui/ViewMenu'
-import { StandingIcon } from './ui/Icons'
+import { StandingIcon, VideoIcon } from './ui/Icons'
 import { NavBadge, RobotWarn, TEXT_TONE, TONE } from './dashboard/ui'
 import { navBadge, robotWarnings } from '../lib/c2Status'
 import { openingView, othersOnto, savedView, saveView } from '../lib/c2View'
@@ -101,10 +106,11 @@ function NoActiveGraph({ onOpenGraphs }) {
 }
 
 // robots: c2_fleet's registered robots (App holds the one socket). onOpenGraphs: to Graph Manager.
-export function Dashboard({ robots, traffic, onOpenGraphs, onOpenMission }) {
+// cams: the camera panel's state (useCameras).
+export function Dashboard({ robots, traffic, cams, onOpenGraphs, onOpenMission }) {
   const active = useActiveGraph()
   if (active.loaded && !active.graphId) return <NoActiveGraph onOpenGraphs={onOpenGraphs} />
-  return <ActiveDashboard robots={robots} traffic={traffic} graphId={active.graphId} onOpenMission={onOpenMission} />
+  return <ActiveDashboard robots={robots} traffic={traffic} cams={cams} graphId={active.graphId} onOpenMission={onOpenMission} />
 }
 
 // One robot is selected (or none, after a click on the fleet panel's empty space): its card is
@@ -121,7 +127,17 @@ const poseOf = (r) => {
   } : null
 }
 
-function ActiveDashboard({ robots, traffic, graphId, onOpenMission }) {
+function ActiveDashboard({ robots, traffic, cams, graphId, onOpenMission }) {
+  // -- cameras -------------------------------------------------------------
+  const mainRef = useRef(null)
+  const cameraRobots = cams.state.pins.map((id) => robots.find((r) => r.robot_id === id)).filter(Boolean)
+  const cameraDock = cams.state.shown && cameraRobots.length > 0
+  const focused = cameraDock ? cameraRobots.find((r) => r.robot_id === cams.state.focus) ?? null : null
+  // pct: where the map ends, as a part of the map and panel together
+  const resizeDock = (pct) => {
+    const { width } = mainRef.current.getBoundingClientRect()
+    cams.resize(Math.round(Math.min(Math.max(width * (1 - pct), DOCK.min), width - DOCK.mapMin)))
+  }
   // -- graph ---------------------------------------------------------------
   const { graphs, status: storeStatus } = useC2GraphStore()
   const graph = graphs.find((g) => g.id === graphId) ?? null
@@ -698,7 +714,7 @@ function ActiveDashboard({ robots, traffic, graphId, onOpenMission }) {
   const details = fleetRobot && (
     <RobotDetails
       d={{
-        fleetRobot, onOpenMission, live: statusLive, status, robot, robotMap, mapLabel: label, checks, warnings: warningsOf(fleetRobot),
+        fleetRobot, onOpenMission, cameraButton: <CameraButton robot={fleetRobot} cams={cams} />, live: statusLive, status, robot, robotMap, mapLabel: label, checks, warnings: warningsOf(fleetRobot),
         uiUrl: fleetRobot.ui_url ?? null, onOpenUi: () => window.open(fleetRobot.ui_url, '_blank', 'noopener'),
         onPause: handlePause, onCancel: handleCancel, onRelease: handleRelease, onCharge: handleCharge, chargeBlock,
         rowBusy: rowBusy === robotId, rowResult: rowResults[robotId] ?? null,
@@ -768,7 +784,10 @@ function ActiveDashboard({ robots, traffic, graphId, onOpenMission }) {
         results={rowResults}
         details={details}
         warningsOf={warningsOf}
+        cameraButton={(r) => <CameraButton robot={r} cams={cams} />}
       />
+
+      <div ref={mainRef} style={{ flex: 1, minWidth: 0, display: 'flex' }}>
 
       {/* ---- the map(s) ---- */}
       <div className="panel flex flex-col" style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
@@ -819,9 +838,18 @@ function ActiveDashboard({ robots, traffic, graphId, onOpenMission }) {
               follow={{ on: follow, usable: followUsable, run: () => { setKeepFor(graphId); setFollow((v) => !v) } }}
             />
           )}
+          <Tool
+            hint={!cameraRobots.length ? 'Open one with the camera button beside a robot' : cameraDock ? 'Hide the cameras: they stop streaming' : 'Show the cameras again'}
+            on={cameraDock}
+            disabled={!cameraRobots.length}
+            onClick={() => cams.show(!cameraDock)}
+          >
+            <VideoIcon size={14} />Cameras{cameraRobots.length > 0 && ` (${cameraRobots.length})`}
+          </Tool>
         </div>
 
         <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+          {focused && <CameraFocus robot={focused} cams={cams} onOpenMission={onOpenMission} />}
           <div
             ref={gridRef}
             style={{
@@ -995,6 +1023,13 @@ function ActiveDashboard({ robots, traffic, graphId, onOpenMission }) {
             </>
           )}
         </div>
+      </div>
+      {cameraDock && (
+        <>
+          <ResizeHandle direction="h" containerRef={mainRef} onResize={resizeDock} min={0} max={1} />
+          <CameraDock robots={cameraRobots} cams={cams} onOpenMission={onOpenMission} />
+        </>
+      )}
       </div>
     </div>
   )

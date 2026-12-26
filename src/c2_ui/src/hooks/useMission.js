@@ -17,7 +17,7 @@ export function useMission(id, live) {
   return { mission: state.mission?.mission_id === id ? state.mission : null, error: state.error }
 }
 
-// Pause, resume and cancel, one at a time. busy: the mission waiting for C2's answer.
+// Pause, resume and cancel, one at a time. why: the operator's reason, for the log. busy: the mission waiting for C2's answer.
 export function useMissionActions() {
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState('')
@@ -28,8 +28,8 @@ export function useMissionActions() {
   return {
     busy, error, clearError: useCallback(() => setError(''), []),
     pause: (id) => act(id, () => pauseMission(id)),
-    resume: (id, skip) => act(id, () => resumeMission(id, skip)),
-    cancel: (id) => act(id, () => cancelMission(id)),
+    resume: (id, skip, why) => act(id, () => resumeMission(id, skip, why)),
+    cancel: (id, why) => act(id, () => cancelMission(id, why)),
   }
 }
 

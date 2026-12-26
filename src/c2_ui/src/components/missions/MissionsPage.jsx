@@ -10,7 +10,7 @@ import { NewMission } from './NewMission'
 
 const VIEWS = [{ id: 'overview', label: 'Overview' }, { id: 'history', label: 'History' }]
 const Empty = ({ children }) => (
-  <div className="panel" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-dim)' }}>{children}</div>
+  <div className="panel" style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center', fontSize: 12.5, lineHeight: 1.6, color: 'var(--text-dim)', flexDirection: 'column', gap: 18 }}>{children}</div>
 )
 
 // missions: the live list from the websocket. workflows: the active graph's, allWorkflows: every one.
@@ -36,6 +36,9 @@ export function MissionsPage({ missions, robots, workflows, allWorkflows, graph,
   const detail = (back) => (mission
     ? <MissionView key={id} mission={mission} robots={robots} actions={actions} onAgain={again} back={back} />
     : <Empty>{error || 'Loading…'}</Empty>)
+  const create = (props, style) => (
+    <Btn solid {...props} icon={PlusIcon} style={style} disabled={!active.graphId || !workflows} onClick={() => onStarting({})}>New mission</Btn>
+  )
   const choose = (v) => { setView(v); setPast(null) }
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -44,18 +47,25 @@ export function MissionsPage({ missions, robots, workflows, allWorkflows, graph,
         <span style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)' }}>
           {active.loaded && (active.graphId ? <>Active graph: <span style={{ color: 'var(--text-h)' }}>{active.name}</span></> : 'No active graph: activate one in Graph Manager to start missions.')}
         </span>
-        <Btn primary icon={PlusIcon} disabled={!active.graphId || !workflows} onClick={() => onStarting({})}>New mission</Btn>
+        {create()}
       </div>
       {past ? detail(<Btn small onClick={() => setPast(null)}>← History</Btn>)
         : view === 'history' ? (
           <MissionHistory robots={robots} workflows={allWorkflows ?? []} ended={missions.find((m) => !isLive(m))?.mission_id} onOpen={setPast} />
         ) : !id ? (
-          <Empty><span>Nothing is running or queued.<br />Start a workflow with New mission, or look at past ones in History.</span></Empty>
+          <Empty>
+            <span style={{ fontSize: 15, color: 'var(--text-h)' }}>Nothing is running or queued</span>
+            {create({}, { padding: '14px 30px', fontSize: 16, borderRadius: 8 })}
+            <span>Pick a workflow and a robot. Past missions are in History.</span>
+          </Empty>
         ) : (
           <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
-            <div className="panel" role="region" aria-label={`${live} missions going`} style={{ width: 340, flexShrink: 0, overflowY: 'auto', padding: 10 }}>
-              {!missions.length && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Nothing is running or queued.</span>}
-              <MissionList missions={missions} selectedId={id} onSelect={(mid) => { actions.clearError(); onOpen(mid) }} actions={actions} />
+            <div className="panel" role="region" aria-label={`${live} missions going`} style={{ width: 350, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+              <div style={{ padding: 10, borderBottom: '1px solid var(--border)', display: 'flex' }}>{create({}, { flex: 1, padding: '9px 12px' })}</div>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 10 }}>
+                {!missions.length && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Nothing is running or queued.</span>}
+                <MissionList missions={missions} selectedId={id} onSelect={(mid) => { actions.clearError(); onOpen(mid) }} actions={actions} />
+              </div>
             </div>
             {detail(null)}
           </div>

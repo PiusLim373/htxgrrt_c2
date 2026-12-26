@@ -138,8 +138,9 @@ export function RobotDetails({ d }) {
       }}
     >
       <div style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 11 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h)', whiteSpace: 'nowrap' }}>{fleetRobot.robot_id}</span>
+          {d.cameraButton}
           <span className="c2-ellipsis" style={{ flex: 1, fontSize: 11, color: 'var(--text-dim)' }}>
             {d.robotMap ? mapLabel(d.robotMap) : live ? 'no map' : 'no status'}
           </span>

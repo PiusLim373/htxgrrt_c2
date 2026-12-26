@@ -235,6 +235,16 @@ def test_old_missions_go_with_their_photos(rig):
     assert not (rig.tmp / 'photos' / old).exists() and (rig.tmp / 'photos' / new).exists()
 
 
+def test_last_workflow_is_the_last_one_a_person_started(rig):
+    wid, other = flow(rig, photos()), flow(rig, wait(1))
+    assert rig.eng.last_workflow() is None
+    rig.eng.create(other)
+    rig.eng.create(wid)
+    rig.eng.create(other, schedule_id='s_1')
+    assert rig.eng.last_workflow() == wid
+    assert rig.engine().last_workflow() == wid
+
+
 def test_api(rig, monkeypatch):
     wid = flow(rig, photos(), goto('p2'))
     sched = Scheduler(rig.eng, TZ, collection=rig.db['schedules'])
@@ -266,10 +276,15 @@ def test_api(rig, monkeypatch):
                                                      'expect_stops': []})
         assert busy.status_code == 409 and 'Patrol #1' in busy.json()['detail']
         assert c.post(f'/missions/{mid}/resume', json={}).status_code == 409
-        assert c.post(f'/missions/{mid}/cancel').json()['state'] == 'cancelled'
+        assert c.get('/missions/last-workflow').json() == {'workflow_id': wid}
+        assert c.post(f'/missions/{mid}/cancel', json={'why': 'x' * 201}).status_code == 400
+        m = c.post(f'/missions/{mid}/cancel', json={'why': 'Testing'}).json()
+        assert (m['state'], m['message']) == ('cancelled', 'Cancelled by the operator: Testing')
         assert c.post('/missions/m_nope/pause').status_code == 404
         assert c.get('/missions', params={'state': 'cancelled'}).json()['missions'][0]['no'] == 1
-        assert c.get('/logs', params={'mission_id': mid}).json()['entries']
+        said = [e['message'] for e in c.get('/logs', params={'mission_id': mid}).json()['entries']]
+        assert 'Patrol #1: Created' in said
+        assert any(t.startswith('Patrol #1: [Take photos] 1 photo taken') for t in said)
 
         when = {'repeat': 'daily', 'from': '2026-12-24', 'time': '09:00'}
         body = {'name': 'Morning', 'workflow_id': wid, 'priority': 50, 'when': when}

@@ -26,6 +26,15 @@ def find(blocks, block_id):
     return next((b for b in walk(blocks) if b['id'] == block_id), None)
 
 
+def path_to(blocks, block_id):
+    """The blocks around one, outermost first, itself last; [] when it is not there."""
+    for b in blocks:
+        inside = [] if b['id'] == block_id else path_to(b.get('blocks') or [], block_id)
+        if inside or b['id'] == block_id:
+            return [b, *inside]
+    return []
+
+
 def count(blocks):
     """How many skills will be done, laps counted."""
     return sum(b['p']['times'] * count(b['blocks']) if b['type'] == 'repeat' else 1

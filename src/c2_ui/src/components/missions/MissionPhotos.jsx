@@ -3,7 +3,7 @@ import { api } from '../../lib/api'
 import { DETECT } from '../../lib/wfBlocks'
 import { Modal } from '../ui/Modal'
 
-const url = (missionId, file) => `/api/route-photos/${missionId}/file/${encodeURIComponent(file)}`
+export const photoUrl = (missionId, file) => `/api/route-photos/${missionId}/file/${encodeURIComponent(file)}`
 const clock = (sec) => new Date(sec * 1000).toLocaleTimeString('en-GB')
 
 // The files C2 has of a mission: { key of a shot or an incident: { snapshots: [file] } }
@@ -22,10 +22,10 @@ function Photo({ missionId, file, title }) {
   return (
     <>
       <button className="ms-photo" title={title} aria-label={`Photo: ${title}`} onClick={() => setOpen(true)}>
-        <img src={url(missionId, file)} alt="" loading="lazy" />
+        <img src={photoUrl(missionId, file)} alt="" loading="lazy" />
       </button>
       <Modal open={open} title={title} width={900} onClose={() => setOpen(false)}>
-        <img src={url(missionId, file)} alt={title} style={{ width: '100%', borderRadius: 6 }} />
+        <img src={photoUrl(missionId, file)} alt={title} style={{ width: '100%', borderRadius: 6 }} />
       </Modal>
     </>
   )

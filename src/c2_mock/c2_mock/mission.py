@@ -1,17 +1,18 @@
 """The mock robot's side of a mission: mission_core runs it, this gives it the mock's body."""
 
-from datetime import datetime
 import time
 
-from c2_mock.photos import snapshot_jpeg
+from c2_mock.photos import camera_jpegs
 from c2_mock.robot import done_future
 
 
 class Body:
     """What the executor needs from its robot (goaway's mission_executor node does it over ROS)."""
 
-    def __init__(self, robot):
+    def __init__(self, robot, in_view=lambda: None):
+        """in_view(): the anomaly the cameras show now, or None."""
         self._robot = robot
+        self._in_view = in_view
 
     def pose(self):
         s = self._robot.status(0.0)
@@ -32,14 +33,10 @@ class Body:
         cameras = self._robot.cfg.cameras
         if not cameras:
             return done_future((False, 'this robot has no cameras', 0))
-        s = self._robot.status(time.time())
-        p = s['pose']['position']
-        lines = [f"map {s['current_map_id'] or '-'}", f"x {p['x']:.2f}  y {p['y']:.2f}",
-                 datetime.now().astimezone().isoformat(timespec='seconds')]
+        now = time.time()
         folder.mkdir(parents=True, exist_ok=True)
-        for cam in cameras:
-            (folder / f'{cam}.jpg').write_bytes(
-                snapshot_jpeg(self._robot.cfg.robot_id, cam, lines))
+        for cam, jpeg in camera_jpegs(self._robot.status(now), cameras, now, self._in_view()):
+            (folder / f'{cam}.jpg').write_bytes(jpeg)
         return done_future((True, 'ok', len(cameras)))
 
     def va(self, on, detect):

@@ -1,8 +1,8 @@
 import { Fragment, useLayoutEffect, useRef, useState } from 'react'
 import { ZoomControls } from '../ui/C2MapControls'
-import { CheckIcon, WarnIcon, XIcon } from '../ui/Icons'
+import { CameraIcon, CheckIcon, WarnIcon, XIcon } from '../ui/Icons'
 import { Spinner } from '../dashboard/ui'
-import { CLIPS, DETECT, MIN_REPEAT, ON_FAIL_SHORT, PLAY, SKILLS, dropProblem, outcomeOf, walk } from '../../lib/wfBlocks'
+import { ON_FAIL_SHORT, SKILLS, dropProblem, outcomeOf, settingsOf, walk } from '../../lib/wfBlocks'
 import { fitFlow, zoomAt } from '../../lib/flowView'
 import { SkillIcon, skillColor } from './SkillIcon'
 
@@ -11,24 +11,6 @@ const RAIL = { fail: 75, intervene: 625 }
 const TONE = { fail: 'var(--danger)', intervene: 'var(--warning)' }
 const ZOOM_STEP = 1.25
 const WIRE_AT = 26
-
-// What a block is set to: { value, tags, missing }. names: waypoint id -> its name now
-function settingsOf({ type, p }, names) {
-  if (type === 'goto') {
-    const name = names.get(p.pin)
-    return {
-      value: !p.pin ? 'Choose a waypoint' : name ?? `${p.pin_name || 'Waypoint'} (missing)`, missing: !name,
-      tags: [p.mode === 'through' ? 'Go through links' : 'Go to'],
-    }
-  }
-  if (type === 'repeat') return { value: `${p.times} time${p.times === 1 ? '' : 's'}`, missing: p.times < MIN_REPEAT }
-  if (type === 'wait') return { value: `${p.sec} s`, missing: !p.sec }
-  if (type === 'photos') return { value: 'All cameras' }
-  if (type === 'ask' || type === 'notify') return { value: p.text || 'Write a message', missing: !p.text, long: true }
-  if (!p.on) return null
-  if (type === 'va') return { value: p.detect.map((d) => DETECT[d]).join(', ') || 'Choose what to look for', missing: !p.detect.length }
-  return { value: CLIPS[p.clip], tags: [PLAY[p.play]] }
-}
 
 // How a skill is doing in a mission. stepOf (ctx): block -> { state, text } or null
 const STEP = {
@@ -52,20 +34,35 @@ function StepMark({ step }) {
 
 const failTone = { fail: 'var(--danger)', skip: 'var(--text)' }
 
+// What there is to see of a skill: hover its card
+function Counts({ photos, anomalies }) {
+  return (
+    <>
+      {photos > 0 && <span className="pp-count"><CameraIcon size={12} />{photos} photo{photos === 1 ? '' : 's'}</span>}
+      {anomalies > 0 && <span className="pp-count pp-count-bad"><WarnIcon size={12} />{anomalies} anomal{anomalies === 1 ? 'y' : 'ies'}</span>}
+    </>
+  )
+}
+
 function BlockCard({ block, ctx }) {
-  const { names, problems, selectedId, flashId, drag, begin, onRemove, onSelect, stepOf } = ctx
+  const { names, problems, selectedId, flashId, drag, begin, onRemove, onSelect, stepOf, hot, onHover, countOf } = ctx
   const { id, type, p } = block
   const set = settingsOf(block, names)
   const step = stepOf?.(block)
-  const cls = ['wf-card', selectedId === id && 'wf-selected', problems.has(id) && 'wf-bad', flashId === id && 'wf-landed', drag?.item.id === id && 'wf-lifted', stepOf && 'wf-still', step && `wf-is-${step.state}`]
+  const cls = ['wf-card', selectedId === id && !stepOf && 'wf-selected', problems.has(id) && 'wf-bad', flashId === id && 'wf-landed', drag?.item.id === id && 'wf-lifted', stepOf && 'wf-still', hot?.has(id) && 'wf-hot', step && `wf-is-${step.state}`]
   return (
     <div
       className={cls.filter(Boolean).join(' ')}
       data-block={id}
-      {...(!stepOf && { role: 'button', tabIndex: 0, 'aria-pressed': selectedId === id })}
+      role="button"
+      tabIndex={0}
+      aria-pressed={selectedId === id}
+      style={hot ? { '--hot': skillColor(type) } : undefined}
+      onPointerEnter={onHover && (() => onHover(id))}
+      onPointerLeave={onHover && (() => onHover(null))}
       title={problems.get(id)?.join(' ')}
       onPointerDown={stepOf ? undefined : (e) => { e.stopPropagation(); begin(e, { id }) }}
-      onKeyDown={stepOf ? undefined : (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(id) } }}
+      onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(id) } }}
     >
       <div className="wf-card-head">
         <SkillIcon type={type} off={p.on === false} size={24} />
@@ -79,6 +76,7 @@ function BlockCard({ block, ctx }) {
           {set.tags?.map((t) => <span key={t} className="wf-tag">{t}</span>)}
         </div>
       )}
+      {countOf && <Counts {...countOf(id)} />}
       {p.on_fail && !stepOf && (
         <div className="wf-outcome">Failure outcome<span style={{ color: failTone[p.on_fail] ?? 'var(--warning)' }}>{ON_FAIL_SHORT[p.on_fail]}</span></div>
       )}
@@ -178,8 +176,9 @@ function Wires({ list, bottom }) {
 
 // The flow on a canvas: drag empty space to move it, scroll to zoom at the pointer.
 // stepOf: shows a mission instead of an editor (nothing can be dragged or removed); end: the
-// end it came to ('complete' | 'fail').
-export function FlowCanvas({ canvasRef, flowRef, view, onView, blocks, names, problems, selectedId, flashId, drag, begin, onSelect, onRemove, stepOf, end }) {
+// end it came to ('complete' | 'fail'); hot: the skills to light up; onHover(id | null).
+// children: shown over the canvas.
+export function FlowCanvas({ canvasRef, flowRef, view, onView, blocks, names, problems, selectedId, flashId, drag, begin, onSelect, onRemove, stepOf, end, hot, onHover, countOf, children }) {
   const endsRef = useRef(null)
   const wires = useWires(flowRef, endsRef, blocks)
   const [panning, setPanning] = useState(false)
@@ -199,7 +198,7 @@ export function FlowCanvas({ canvasRef, flowRef, view, onView, blocks, names, pr
   const down = (e) => {
     if (e.button > 1) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    pan.current = { x: e.clientX, y: e.clientY, from: view, moved: false }
+    pan.current = { x: e.clientX, y: e.clientY, from: view, moved: false, block: e.target.closest('[data-block]')?.dataset.block ?? null }
   }
   const move = (e) => {
     const p = pan.current
@@ -212,13 +211,13 @@ export function FlowCanvas({ canvasRef, flowRef, view, onView, blocks, names, pr
     onView((v) => ({ ...v, x: p.from.x + dx, y: p.from.y + dy }))
   }
   const up = () => {
-    if (pan.current && !pan.current.moved) onSelect?.(null)
+    if (pan.current && !pan.current.moved) onSelect?.(pan.current.block)
     pan.current = null
     setPanning(false)
   }
   const size = () => ({ width: canvasRef.current.clientWidth, height: canvasRef.current.clientHeight })
   const zoomBy = (f) => onView((v) => zoomAt(v, { x: size().width / 2, y: size().height / 2 }, f))
-  const ctx = { blocks, names, problems, selectedId, flashId, drag, begin, onSelect, onRemove, stepOf }
+  const ctx = { blocks, names, problems, selectedId, flashId, drag, begin, onSelect, onRemove, stepOf, hot, onHover, countOf }
 
   return (
     <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden' }}>
@@ -245,6 +244,7 @@ export function FlowCanvas({ canvasRef, flowRef, view, onView, blocks, names, pr
           </div>
         </div>
       </div>
+      {children}
       <div style={{ position: 'absolute', right: 10, bottom: 10, zIndex: 4 }}>
         <ZoomControls
           zoom={view.scale}

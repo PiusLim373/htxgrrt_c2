@@ -90,7 +90,7 @@ export function workflowsRouter(workflows) {
 
   router.get('/workflows', async (_req, res) => {
     try {
-      res.json((await workflows.find({}).sort({ createdAt: 1 }).toArray()).map(toApi))
+      res.json((await workflows.find({}).sort({ updatedAt: -1 }).toArray()).map(toApi))
     } catch (err) { unavailable(res, 'list', err) }
   })
 

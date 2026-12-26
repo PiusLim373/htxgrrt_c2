@@ -1,8 +1,11 @@
 """A mission on a mock robot, over a link to C2 that comes and goes."""
 
+import base64
+import io
 import json
 
 from c2_mock.contract import C2Refused
+from PIL import Image
 from tests.robot_util import wp
 from tests.test_link import cmd, connect, FakePost, make_link, REPLY, replies, RID
 
@@ -113,3 +116,21 @@ def test_photos_c2_does_not_want_are_dropped():
     confirm(link, clients)
     go(robot, link, 1)
     assert link.view()['mission']['photos'] == 0
+
+
+def boxed(jpeg):
+    """Whether the picture has the amber box around an anomaly."""
+    r, g, b_ = Image.open(io.BytesIO(jpeg)).convert('RGB').getpixel((470, 276))
+    return r > 200 and g > 140 and b_ < 110
+
+
+def test_photos_show_what_the_live_camera_shows():
+    post = FakePost(REPLY, *[UPLOADED] * 9)
+    robot, link, clients = ready(PHOTO, WATCH, GOTO, post=post)
+    link.anomaly('fire')
+    for _ in range(6):
+        go(robot, link, 0.4)
+        confirm(link, clients)
+    sent = {url.rsplit('/', 1)[1]: [base64.b64decode(f['data']) for f in body['frames']]
+            for url, body in post.calls[1:]}
+    assert [boxed(sent[k][0]) for k in ('shot_1', 'incident_1', 'shot_2')] == [False, True, True]

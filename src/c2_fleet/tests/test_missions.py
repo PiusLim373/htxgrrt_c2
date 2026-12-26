@@ -549,6 +549,7 @@ def test_anomaly_stops_runs_the_lane_and_waits():
         sim.anomaly('r1', 'a')  # the same one again
         assert await sim.until(lambda: len(sim.m(mid)['shots']) == 1, limit=10)
         assert sim.nav('r1') == 'canceled' and len(sim.m(mid)['anomalies']) == 1
+        assert sim.eng.summaries()[0]['anomaly'] == {'n': 1, 'kind': 'intrusion'}
         assert sim.sent('sound')[-1]['clip'] == 'siren'
         assert sim.m(mid)['steps'][sim.m(mid)['at']] == 'waiting'
         await sim.resume(mid)
@@ -562,6 +563,7 @@ def test_anomaly_report_only_keeps_going():
     async def go(sim):
         mid = sim.new(va(then='report', lane=[b('notify', text='Look at the gate')]), goto('P1'),
                       va(on=False), wait(2))
+        assert sim.eng.summaries()[0]['anomaly'] is None
         assert await sim.until(driving(sim))
         sim.anomaly('r1', 'a')
         assert sim.state(mid) == 'running'
@@ -633,4 +635,45 @@ def test_cancelling_a_paused_mission_leaves_the_robot_paused():
         await sim.cancel(mid)
         assert await sim.until(lambda: 'stays paused' in sim.said(mid), limit=5)
         assert sim.paused('r1')
+    scenario({'r1': 'H1'}, go)
+
+
+# -- the log ------------------------------------------------------------------------------------
+
+def test_log_lines_say_which_skill_lap_and_why():
+    async def go(sim):
+        siren, there = sound('siren', 'until_resolved'), goto('P1')
+        watch = va(lane=[siren])
+        rep = b('repeat', [there], times=2)
+        mid = sim.new(watch, rep)
+        assert await sim.until(driving(sim))
+        now = sim.eng.summaries()[0]['skill']
+        assert (now['type'], now['p']['pin_name'], now['lap']) == ('goto', 'P1', [1, 2])
+        sim.anomaly('r1', 'a')
+        assert await sim.until(lambda: 'Sound on' in sim.said(mid), limit=5)
+        await sim.resume(mid, why=' False positive ')
+        assert await sim.until(lambda: sim.state(mid) == 'completed')
+        log = {e['text']: e for e in sim.m(mid)['events']}
+        flagged = next(e for t, e in log.items() if t.startswith('Request intervention'))
+        retried = log['Retried by the operator: False positive']
+        assert (flagged['block_id'], flagged['also']) == (watch['id'], [there['id']])
+        assert (retried['block_id'], retried['also']) == (there['id'], [watch['id']])
+        assert log['Sound on']['block_id'] == siren['id'] and retried['laps'] == [1]
+        assert log['Lap 2 of 2']['block_id'] == rep['id'] and log['Lap 2 of 2']['laps'] == [2]
+        assert log['Completed']['block_id'] is None and log['Created']['block_id'] is None
+    scenario({'r1': 'H1'}, go)
+
+
+def test_a_reason_for_cancelling_is_kept():
+    async def go(sim):
+        watch, there = va(), goto('P1')
+        mid = sim.new(watch, there)
+        assert await sim.until(driving(sim))
+        sim.anomaly('r1', 'a')
+        assert await sim.until(lambda: sim.state(mid) == 'paused', limit=5)
+        await sim.ask(sim.eng.cancel(mid, why='Testing'))
+        m = sim.m(mid)
+        assert m['message'] == 'Cancelled by the operator: Testing'
+        e = next(e for e in m['events'] if e['text'] == m['message'])
+        assert e['block_id'] is None and e['also'] == [there['id'], watch['id']]
     scenario({'r1': 'H1'}, go)

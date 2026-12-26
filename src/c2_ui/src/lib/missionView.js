@@ -1,6 +1,6 @@
 // What the Missions pages say about a mission, kept out of the JSX so it can be tested.
 // c2_fleet runs missions (missions.py); times are epoch seconds.
-import { pathTo, updateBlock, walk } from './wfBlocks'
+import { SKILLS, findBlock, pathTo, updateBlock, walk } from './wfBlocks'
 import { problems } from './wfCheck'
 
 export const ENDED = ['completed', 'failed', 'cancelled']
@@ -68,6 +68,71 @@ export function stepState(m, block) {
   if (!inside || m.state === 'completed') return { state: 'done' }
   return { state: isLive(m) ? 'running' : 'skipped', text: `Lap ${lap} of ${block.p.times}` }
 }
+
+// -- the log -----------------------------------------------------------------
+
+const lapText = (laps) => (laps.length ? `Lap ${laps.join('.')}` : '')
+
+const HOW = { Retried: 'Retry', Continued: 'Continue', Cancelled: 'Cancel mission' }
+
+// What the operator chose at an intervention, from its log line: { how, why } or null
+export function resolutionOf(text) {
+  const [, word, why] = text.match(/^(?:(Retried|Continued|Cancelled)|.* skipped) by the operator(?:: (.*))?$/s) ?? []
+  return word || / skipped by the operator/.test(text) ? { how: HOW[word] ?? 'Skip', why: why ?? '' } : null
+}
+
+// Missions from before the log told skills and mission apart (no also) put these on the last skill
+const OF_MISSION = /^(Completed$|Cancelled|Stopped on |Video analytics and sound turned off$)/
+const skillOf = (e) => (e.also || !OF_MISSION.test(e.text) ? e.block_id : null)
+
+// The activity, oldest first: [{ at, text, severity, name, type, blocks, lap, resolution }]. blocks: the skill a
+// line belongs to, then others it is about; empty for the mission itself.
+export const logLines = (m) => {
+  let asked = false      // cancelling resolves something only when the mission waits for the operator
+  return m.events.map((e) => {
+    const line = lineOf(m, e)
+    if (e.text.startsWith('Request intervention')) asked = true
+    const resolution = asked ? resolutionOf(e.text) : null
+    if (resolution) asked = false
+    return { ...line, resolution }
+  })
+}
+
+function lineOf(m, e) {
+  const { at, text, severity, also, laps } = e
+  const id = skillOf(e)
+  const type = (id && findBlock(m.blocks, id)?.type) || null
+  return { at, text, severity, type, name: type ? SKILLS[type].name : 'Mission', blocks: type ? [id, ...(also ?? [])] : also ?? [], lap: lapText(laps ?? []) }
+}
+
+// What the log has on a skill and those in its lane: { lines: Set of indexes, runs: [{ lap, at,
+// line, going }] }, a run for every lap. at, line: its last line; going: it is not over.
+export function runsOf(m, id) {
+  const path = pathTo(m.blocks, id)
+  const lines = new Set()
+  if (!path) return { lines, runs: [] }
+  const inside = new Set()
+  walk([path.at(-1)], (b) => inside.add(b.id))
+  const depth = path.filter((b) => b.type === 'repeat').length
+  const runs = new Map()
+  const put = (laps, run) => { const lap = lapText(laps.slice(0, depth)); runs.set(lap, { ...runs.get(lap), lap, ...run }) }
+  m.events.forEach((e, i) => {
+    const own = inside.has(skillOf(e))
+    if (own) put(e.laps ?? [], { at: e.at, line: i, going: false })
+    if (own || e.also?.some((x) => inside.has(x))) lines.add(i)
+  })
+  if (isLive(m) && m.at && inside.has(m.at)) {
+    put(path.filter((b) => b.type === 'repeat' && m.laps[b.id]).map((b) => m.laps[b.id]), { going: true })
+  }
+  return { lines, runs: [...runs.values()] }
+}
+
+// Ready-made reasons for the ways out of an intervention
+export const REASONS = {
+  anomaly: ['False positive', 'Testing', 'Checked, all clear', 'Handled on site'],
+  other: ['Testing', 'Checked, all clear', 'Handled on site'],
+}
+export const MAX_REASON = 200
 
 export function duration(sec) {
   const s = Math.max(0, Math.round(sec))

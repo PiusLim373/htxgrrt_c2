@@ -91,3 +91,11 @@ test('robot type is kept, any robot by default', async () => {
   assert.equal((await list())[0].robot_type, 'quadruped')
   assert.equal((await put(wf(one, { robot_type: { $ne: 1 } }))).status, 400)
 })
+
+test('the last edited workflow comes first', async () => {
+  await put(wf(one), 'w_a')
+  await put(wf(one), 'w_b')
+  await new Promise((r) => setTimeout(r, 5))
+  await put(wf(one), 'w_a')
+  assert.deepEqual((await list()).map((w) => w.id), ['w_a', 'w_b'])
+})

@@ -12,6 +12,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
+from c2_fleet.cameras import parse_want
 from c2_fleet.commands import (
     TIMEOUTS, CommandTimeout, GatewayDown, blocker, in_active_graph)
 from c2_fleet.event_log import KINDS, MAX_RETENTION_DAYS, SEVERITIES
@@ -88,8 +89,16 @@ class NewMission(MissionPlan):
     priority: Priority | None = None
 
 
+Why = Annotated[str, Field(max_length=200)]    # an operator's reason, for the mission's log
+
+
 class Resume(BaseModel):
     skip: bool = False
+    why: Why = ''
+
+
+class CancelMission(BaseModel):
+    why: Why = ''
 
 
 class When(BaseModel):
@@ -453,6 +462,12 @@ async def mission_history(request: Request,
         raise as_http(exc) from exc
 
 
+@router.get('/missions/last-workflow')
+async def last_workflow(request: Request):
+    """What the New mission dialog starts with."""
+    return {'workflow_id': missions_or_503(request.app.state).last_workflow()}
+
+
 @router.get('/missions/{mission_id}')
 async def get_mission(mission_id: str, request: Request):
     m = missions_or_503(request.app.state).get(mission_id)
@@ -473,15 +488,17 @@ async def pause_mission(mission_id: str, request: Request):
 async def resume_mission(mission_id: str, body: Resume, request: Request):
     """The current skill again, or the next one (skip). Also resolves an intervention."""
     try:
-        return await missions_or_503(request.app.state).resume(mission_id, skip=body.skip)
+        return await missions_or_503(request.app.state).resume(mission_id, skip=body.skip,
+                                                                why=body.why)
     except (MissionRefused, LookupError) as exc:
         raise as_http(exc) from exc
 
 
 @router.post('/missions/{mission_id}/cancel')
-async def cancel_mission(mission_id: str, request: Request):
+async def cancel_mission(mission_id: str, request: Request, body: CancelMission | None = None):
     try:
-        return await missions_or_503(request.app.state).cancel(mission_id)
+        return await missions_or_503(request.app.state).cancel(mission_id,
+                                                                why=body.why if body else '')
     except (MissionRefused, LookupError) as exc:
         raise as_http(exc) from exc
 
@@ -725,3 +742,35 @@ async def ws(websocket: WebSocket):
             await asyncio.sleep(WS_PERIOD_SEC)
     except (WebSocketDisconnect, RuntimeError):
         pass
+
+
+@router.websocket('/cameras')
+async def cameras_ws(websocket: WebSocket):
+    """In: {"want": [{robot, camera, fps}]}, all the feeds on the screen. Out: frames (2 bytes
+    header length, JSON header, picture) and {robot, camera, error}."""
+    await websocket.accept()
+    viewer = websocket.app.state.cameras.viewer()
+
+    async def send():
+        async for message in viewer.messages():
+            if isinstance(message, bytes):
+                await websocket.send_bytes(message)
+            else:
+                await websocket.send_json(message)
+
+    async def receive():
+        while True:
+            text = await websocket.receive_text()
+            try:
+                viewer.want(parse_want(json.loads(text)))
+            except ValueError:
+                continue
+
+    tasks = [asyncio.create_task(send()), asyncio.create_task(receive())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        viewer.close()
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)

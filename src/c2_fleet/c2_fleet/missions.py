@@ -45,6 +45,7 @@ RECENT_SEC = 120.0
 PRUNE_EVERY_SEC = 3600.0
 ID_RE = re.compile(r'^m_[a-f0-9]{32}$')
 FROM_DASHBOARD = 'Paused: the route was cancelled from the Dashboard'
+HERE = object()             # an event of the current skill
 OLD_VERSION = 'C2 was updated while this mission was going: start it again'
 
 SUMMARY_KEYS = ('mission_id', 'no', 'name', 'workflow_id', 'graph_id', 'priority', 'want_robot',
@@ -78,6 +79,16 @@ class _Runtime:
 
 def label_of(m):
     return f'{m["name"]} #{m["no"]}'
+
+
+def skill_now(m):
+    """The current skill: {type, p, lap}. lap: [lap, times] of the repeat around it."""
+    path = flow.path_to(m['blocks'], m['at'])
+    if not path:
+        return None
+    lap = next(([m['laps'][b['id']], b['p']['times']] for b in reversed(path[:-1])
+                if b['type'] == 'repeat' and b['id'] in m['laps']), None)
+    return {'type': path[-1]['type'], 'p': copy.deepcopy(path[-1]['p']), 'lap': lap}
 
 
 def step_name(block):
@@ -689,7 +700,8 @@ class MissionEngine:
                 told = m['state'] in FINAL and e['text'] == m['message']   # C2's own words back
                 text = f'Stopped on {m["robot_id"]}' if told else e['text']
                 self._event(m, self._with_place(text, e.get('pose')), e['severity'],
-                            at=right(e), block_id=e['block_id'], source='robot')
+                            at=right(e), block_id=e['block_id'], also=e.get('also') or [],
+                            laps=e.get('laps') or [], source='robot')
                 if e['notice']:
                     m['notice'] = {'text': m['events'][-1]['text'], 'at': now,
                                    'severity': e['severity']}
@@ -779,8 +791,8 @@ class MissionEngine:
             self._kick(m)          # its route can be stopped even without the executor
         return self.view(m)
 
-    async def resume(self, mission_id, skip=False):
-        """Carry on: the current skill again, or (skip) the next one."""
+    async def resume(self, mission_id, skip=False, why=''):
+        """Carry on: the current skill again, or (skip) the next one. why: kept in the log."""
         m = self._get_live(mission_id, 'paused', 'running')
         rid = m['robot_id']
         if m['state'] == 'running':
@@ -795,7 +807,7 @@ class MissionEngine:
         if run is not None and run['state'] not in RUN_FINAL:
             raise MissionRefused(f'{rid} is still driving: wait for it to stop, or cancel its '
                                  'route.')
-        answered, ok, message = await self._tell(m, 'resume', skip=bool(skip))
+        answered, ok, message = await self._tell(m, 'resume', skip=bool(skip), why=why)
         if not answered:
             raise MissionRefused(f"{rid} can't be reached: {message}")
         if not ok:
@@ -803,8 +815,9 @@ class MissionEngine:
         await self._until(m, lambda: m['state'] != 'paused')
         return self.view(m)
 
-    async def cancel(self, mission_id, why='Cancelled by the operator'):
-        """End it here at once; the robot is told until it confirms."""
+    async def cancel(self, mission_id, why=''):
+        """End it here at once; the robot is told until it confirms. why: kept in the log."""
+        why = why.strip()
         m = self._get_live(mission_id)
         started = m['state'] != 'queued'
         if started:
@@ -813,7 +826,7 @@ class MissionEngine:
             if not (self._robot(m['robot_id']) or {}).get('online'):
                 self._event(m, f'{m["robot_id"]} is offline: it carries on until it hears this',
                             'warning')
-        self._finish(m, 'cancelled', why)
+        self._finish(m, 'cancelled', 'Cancelled by the operator' + (f': {why}' if why else ''))
         if started:
             await self._end_on_robot(m)
         return self.view(m)
@@ -822,9 +835,14 @@ class MissionEngine:
         """End a mission from C2's side."""
         if m['at'] and m['steps'].get(m['at']) in ('running', 'waiting'):
             m['steps'][m['at']] = 'failed' if state == 'failed' else 'skipped'
+        need = m['need']
         m.update(state=state, need=None, waiting='', until=None, message=message, wish=None,
                  want=None)
-        self._event(m, message, 'error' if state == 'failed' else 'info')
+        if state == 'failed':
+            self._event(m, message, 'error')
+        else:
+            self._event(m, message, block_id=None,
+                        also=[b for b in (m['at'], need.get('va')) if b] if need else [])
         self._ended(m)
         self._save(m)
 
@@ -854,12 +872,22 @@ class MissionEngine:
         self._event(m, text, severity)
         self._save(m)
 
-    def _event(self, m, text, severity='info', at=None, block_id=None, source='c2'):
+    def _event(self, m, text, severity='info', at=None, block_id=HERE, also=(), laps=None,
+               source='c2'):
+        """block_id: the skill it belongs to, None for the mission itself. also: others it is
+        about. laps: which lap of each repeat around the skill."""
         at = self._clock() if at is None else at
+        block_id = m['at'] if block_id is HERE else block_id
+        block = flow.find(m['blocks'], block_id)
+        if laps is None:
+            laps = [m['laps'][b['id']] for b in flow.path_to(m['blocks'], block_id)
+                    if b['type'] == 'repeat' and b['id'] in m['laps']]
         m['events'] = [*m['events'], {'at': at, 'severity': severity, 'text': text,
-                                      'block_id': block_id or m['at']}][-EVENTS_KEPT:]
+                                      'block_id': block_id, 'also': list(also),
+                                      'laps': laps}][-EVENTS_KEPT:]
         if self.event_log is not None:
-            self.event_log.add(m['robot_id'], severity, 'mission', f'{label_of(m)}: {text}',
+            skill = f'[{flow.SKILL_NAME[block["type"]]}] ' if block else ''
+            self.event_log.add(m['robot_id'], severity, 'mission', f'{label_of(m)}: {skill}{text}',
                                source=source, at=at, mission_id=m['mission_id'],
                                data={'mission': label_of(m), 'state': m['state']})
 
@@ -887,8 +915,11 @@ class MissionEngine:
         out = {k: copy.deepcopy(m.get(k)) for k in SUMMARY_KEYS}
         out['label'] = label_of(m)
         out['step'] = step_name(flow.find(m['blocks'], m['at']))
+        out['skill'] = skill_now(m)
         out['shots'] = len(m['shots'])
         out['anomalies'] = len(m['anomalies'])
+        out['anomaly'] = {k: m['anomalies'][-1][k] for k in ('n', 'kind')} \
+            if m['anomalies'] else None
         return out
 
     def summaries(self):
@@ -903,6 +934,18 @@ class MissionEngine:
         if m is None and self._col is not None:
             m = self._col.find_one({'_id': mission_id})
         return self.view(m) if m else None
+
+    def last_workflow(self):
+        """The workflow of the newest mission a person started on the active graph, or None."""
+        mine = {'schedule_id': None,
+                'graph_id': (self._ex.graphs.active_graph() or {}).get('graph_id')}
+        if self._col is not None:
+            m = self._col.find_one(mine, {'workflow_id': 1}, sort=[('created_at', -1)])
+        else:
+            m = max((m for m in (*self._live.values(), *self._recent.values())
+                     if all(m[k] == v for k, v in mine.items())),
+                    key=lambda m: m['no'], default=None)
+        return m and m['workflow_id']
 
     def going_for(self, schedule_id):
         """The live mission a schedule started, or None."""

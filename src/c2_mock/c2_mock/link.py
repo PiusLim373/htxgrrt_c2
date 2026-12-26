@@ -20,7 +20,7 @@ from c2_mock.contract import (
     parse_command, parse_handshake_reply, photo_body, post_json, reply_payload, reply_topic,
     SeenIds, status_topic, upload_result)
 from c2_mock.mission import Body, drive
-from c2_mock.photos import snapshot_jpeg
+from c2_mock.photos import camera_jpegs, live_jpeg
 from mission_core.executor import MissionExecutor
 from mission_core.flow import find, step_name
 from mission_core.store import Store
@@ -35,6 +35,7 @@ MISSION_UPLOAD_TIMEOUT_SEC = 60.0
 MISSION_WAIT_SEC = 8.0
 COMMAND_WORKERS = 4
 LOG_LEN = 20
+SIGHT_SEC = 20.0       # how long the camera shows an anomaly nobody has to resolve
 
 
 @dataclass
@@ -97,6 +98,7 @@ class Link:
         self._generation = 0
         self._stop = threading.Event()
         self._seen = SeenIds()
+        self._sight = (None, 0.0)   # the last anomaly's kind and time
         self._log = deque(maxlen=LOG_LEN)
         self.mission = self._new_mission()
 
@@ -177,7 +179,7 @@ class Link:
     # -- the mission executor's side ------------------------------------------------------
 
     def _new_mission(self):
-        return MissionExecutor(Body(self.robot), self, Store(self.cfg.missions_dir),
+        return MissionExecutor(Body(self.robot, self.in_view), self, Store(self.cfg.missions_dir),
                                self.robot.cfg.skills)
 
     def online(self):
@@ -214,12 +216,24 @@ class Link:
         """What the robot's video analytics does on a detection."""
         if not self.robot.sees(kind):
             return False, f'video analytics is not looking for {kind}'
+        now, camera = time.time(), next(iter(self.robot.cfg.cameras), 'video analytics')
         with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as f:
-            f.write(snapshot_jpeg(self.robot.cfg.robot_id, 'video analytics',
-                                  [f'{kind.upper()} (mock)', now_iso()]))
+            f.write(live_jpeg(self.robot.status(now), camera, 0, now, kind))
+        self._sight = (kind, now)
         self.mission.anomaly({'id': uuid.uuid4().hex, 'kind': kind, 'score': 0.9,
                               'at': time.time(), 'image': f.name})
         return True, f'{kind} detected'
+
+    def in_view(self):
+        """The anomaly the camera shows: for a while, or until an operator has dealt with it."""
+        kind, at = self._sight
+        if kind is None or time.time() - at < SIGHT_SEC:
+            return kind
+        m = self.mission.view()
+        if m and (m['need'] or {}).get('kind') == 'anomaly':
+            return kind
+        self._sight = (None, 0.0)
+        return None
 
     # -- commands -----------------------------------------------------------------------
 
@@ -283,12 +297,9 @@ class Link:
         cameras = self.robot.cfg.cameras
         if not cameras:
             return False, 'this robot has no cameras', {'count': 0}
-        s = self.robot.status(time.time())
-        p = s['pose']['position']
-        lines = [f"map {s['current_map_id'] or '-'}", f"x {p['x']:.2f}  y {p['y']:.2f}",
-                 now_iso()]
-        frames = [(cam, 'jpeg', snapshot_jpeg(self.robot.cfg.robot_id, cam, lines))
-                  for cam in cameras]
+        now = time.time()
+        frames = [(cam, 'jpeg', jpeg) for cam, jpeg in camera_jpegs(
+            self.robot.status(now), cameras, now, self.in_view())]
         url = f'http://{self.cfg.c2_ip}:{self.cfg.c2_port}{args["upload_path"]}'
         try:
             self._post(url, photo_body(frames), UPLOAD_TIMEOUT_SEC)

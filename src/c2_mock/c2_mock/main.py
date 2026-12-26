@@ -15,7 +15,7 @@ def config_from_env(env):
     for key in ('ROBOT_ID', 'C2_IP'):
         if not env.get(key):
             sys.exit(f'c2_mock: {key} is required')
-    cameras = tuple(c.strip() for c in env.get('MOCK_CAMERAS', 'front').split(',') if c.strip())
+    cameras = tuple(c.strip() for c in env.get('MOCK_CAMERAS', 'front,rear,thermal').split(',') if c.strip())
     skills = tuple(s.strip() for s in env.get('MOCK_SKILLS', 'va,sound').split(',') if s.strip())
     cfg = Config(robot_id=env['ROBOT_ID'], cameras=cameras, skills=skills,
                  vmax=float(env.get('MOCK_VMAX', 0.5)), wmax=float(env.get('MOCK_WMAX', 1.0)))

@@ -13,6 +13,7 @@ from pymongo import MongoClient
 
 from c2_fleet.active import ActiveGraph
 from c2_fleet.api import router
+from c2_fleet.cameras import CameraHub
 from c2_fleet.config import Settings
 from c2_fleet.event_log import EventLog, StatusWatcher
 from c2_fleet.gateway.mqtt import MqttGateway
@@ -60,10 +61,13 @@ async def mission_loop(missions):
 
 
 def create_app(settings, registry=None, gateway=None, active_graph=None, executor=None,
-               event_log=None, map_label=None, missions=None, scheduler=None):
+               event_log=None, map_label=None, missions=None, scheduler=None,
+               cameras=None):
     client = MongoClient(settings.mongo_url, serverSelectionTimeoutMS=2000)
     if registry is None:
         registry = RobotRegistry(stale_sec=settings.stale_sec)
+    if cameras is None:
+        cameras = CameraHub(registry)
     if executor is not None:
         registry.set_listeners(status=executor.on_status, connection=executor.on_connection)
     watcher = None
@@ -120,6 +124,7 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
         if gateway:
             gateway.start()
         yield
+        await cameras.close()
         if gateway:
             gateway.stop()
         if watching:
@@ -141,6 +146,7 @@ def create_app(settings, registry=None, gateway=None, active_graph=None, executo
     app.state.executor = executor
     app.state.missions = missions
     app.state.scheduler = scheduler
+    app.state.cameras = cameras
     app.state.event_log = event_log
     app.state.watcher = watcher
 

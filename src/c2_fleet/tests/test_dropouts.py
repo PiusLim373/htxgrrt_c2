@@ -95,7 +95,7 @@ def test_patrol_survives(seed):
         robot = [x for x in texts if x.startswith(('Arrived', '1 photo', 'Lap'))]
         lap = ['Arrived at P1', '1 photo taken at P1', 'Arrived at P2', '1 photo taken at P2',
                'Lap done']
-        assert robot == [*lap, *lap, 'Arrived at H1']
+        assert robot == ['Lap 1 of 2', *lap, 'Lap 2 of 2', *lap, 'Arrived at H1']
         assert len(sim.sent('photos')) == 4
         assert driven == [] and sky.n
     run_async(go())

@@ -17,7 +17,7 @@ DRAIN_DRIVING = 1.0 / 60
 DRAIN_IDLE = 0.2 / 60
 CHARGE_RATE = 5.0 / 60
 TIME_SCALES = (1, 5)
-FLAGS = ('fail_next_switch', 'relocalize_fails', 'stuck', 'battery_drain')
+FLAGS = ('fail_next_switch', 'relocalize_fails', 'stuck', 'battery_drain', 'camera_off')
 
 # localization_manager accepts a relocalize only in these (status) states
 RELOCALIZE_STATES = ('unlocalized', 'idle', 'canceled', 'navigation_failed', 'paused', 'error',

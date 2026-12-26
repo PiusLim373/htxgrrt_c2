@@ -3,7 +3,8 @@
 from pathlib import Path
 import time
 
-from flask import abort, Flask, jsonify, request, send_file
+from c2_mock.photos import live_jpeg
+from flask import abort, Flask, jsonify, request, Response, send_file
 
 STATIC = Path(__file__).parent / 'static'
 
@@ -61,6 +62,22 @@ def create_app(robot, link):
     @app.get('/api/state')
     def state():
         return jsonify({'robot': robot.view(time.time()), 'link': link.view()})
+
+    @app.get('/camera/<name>.jpg')
+    def camera(name):
+        """The newest frame; C2 asks for one after the other while someone watches."""
+        cameras = robot.cfg.cameras
+        if name not in cameras:
+            return jsonify({'error': f'no camera {name}'}), 404
+        if not link.online():
+            return jsonify({'error': 'network lost'}), 503
+        now = time.time()
+        status = robot.view(now)
+        if status['flags']['camera_off']:
+            return jsonify({'error': f'no frames from {name}'}), 503
+        i = cameras.index(name)
+        return Response(live_jpeg(status, name, i, now, link.in_view() if i == 0 else None),
+                        mimetype='image/jpeg', headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/<action>')
     def act(action):

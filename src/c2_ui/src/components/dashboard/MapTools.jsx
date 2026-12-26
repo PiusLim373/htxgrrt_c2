@@ -1,7 +1,7 @@
 import { FollowIcon, LidarIcon, TargetIcon } from '../ui/Icons'
 import { Hint, TEXT_TONE } from './ui'
 
-function Tool({ hint, on, tone, disabled, onClick, children }) {
+export function Tool({ hint, on, tone, disabled, onClick, children }) {
   return (
     <Hint text={hint}>
       <button

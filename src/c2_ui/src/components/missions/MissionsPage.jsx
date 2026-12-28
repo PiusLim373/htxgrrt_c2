@@ -37,13 +37,13 @@ export function MissionsPage({ missions, robots, workflows, allWorkflows, graph,
     ? <MissionView key={id} mission={mission} robots={robots} actions={actions} onAgain={again} back={back} />
     : <Empty>{error || 'Loading…'}</Empty>)
   const create = (props, style) => (
-    <Btn solid {...props} icon={PlusIcon} style={style} disabled={!active.graphId || !workflows} onClick={() => onStarting({})}>New mission</Btn>
+    <Btn solid data-guide="missions.new" {...props} icon={PlusIcon} style={style} disabled={!active.graphId || !workflows} onClick={() => onStarting({})}>New mission</Btn>
   )
   const choose = (v) => { setView(v); setPast(null) }
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <Segmented label="Missions view" value={view} options={VIEWS} onChange={choose} />
+        <span data-guide="missions.view" style={{ display: 'inline-flex' }}><Segmented label="Missions view" value={view} options={VIEWS} onChange={choose} /></span>
         <span style={{ flex: 1, fontSize: 12, color: 'var(--text-dim)' }}>
           {active.loaded && (active.graphId ? <>Active graph: <span style={{ color: 'var(--text-h)' }}>{active.name}</span></> : 'No active graph: activate one in Graph Manager to start missions.')}
         </span>
@@ -60,7 +60,7 @@ export function MissionsPage({ missions, robots, workflows, allWorkflows, graph,
           </Empty>
         ) : (
           <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
-            <div className="panel" role="region" aria-label={`${live} missions going`} style={{ width: 350, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className="panel" data-guide="missions.list" role="region" aria-label={`${live} missions going`} style={{ width: 350, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
               <div style={{ padding: 10, borderBottom: '1px solid var(--border)', display: 'flex' }}>{create({}, { flex: 1, padding: '9px 12px' })}</div>
               <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 10 }}>
                 {!missions.length && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Nothing is running or queued.</span>}

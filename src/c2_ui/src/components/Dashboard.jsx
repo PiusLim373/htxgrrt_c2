@@ -848,7 +848,7 @@ function ActiveDashboard({ robots, traffic, cams, graphId, onOpenMission }) {
           </Tool>
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+        <div data-guide="dashboard.map" style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
           {focused && <CameraFocus robot={focused} cams={cams} onOpenMission={onOpenMission} />}
           <div
             ref={gridRef}

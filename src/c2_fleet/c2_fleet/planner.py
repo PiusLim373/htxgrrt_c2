@@ -11,13 +11,11 @@ import math
 
 from c2_fleet.geometry import clearance_at, way_between
 from c2_fleet.pins import (
-    display_name, display_number, effective_yaw, link_key, pair_problem, partner_of, pin_key,
-    yaw_to_quaternion)
+    AT_PIN_M, display_name, display_number, effective_yaw, is_at, link_key, pair_problem,
+    partner_of, pin_key, yaw_to_quaternion)
 
 ROBOT_LEG = {'max_ratio': 3, 'margin_m': 3}
 DESTINATION_TYPES = ('action', 'home', 'staging', 'charger')
-# A robot this close to a pin is at it
-AT_PIN_M = 0.5
 PIN_LABELS = {'action': 'Point of Interest', 'simple': 'Simple Waypoint', 'home': 'Home',
               'map_switch': 'Map Switch', 'staging': 'Staging', 'charger': 'Charger'}
 WAYPOINT_TYPE = {'action': 'poi', 'simple': 'simple', 'home': 'home', 'staging': 'staging',
@@ -225,7 +223,7 @@ def dest_reason(target, at, grid_for, map_label):
         return f'{target["name"]} is on a wall or in unmapped space. Move it in the graph editor.'
     if not at:
         return 'The robot is not localized on any map. Relocalize it first.'
-    if target['map'] == at['map'] and math.hypot(at['x'] - target['x'], at['y'] - target['y']) < AT_PIN_M:
+    if is_at(target, at):
         return f'The robot is already at {target["name"]}.'
     return None
 

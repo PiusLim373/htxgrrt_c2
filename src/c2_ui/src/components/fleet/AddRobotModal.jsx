@@ -61,6 +61,7 @@ export function AddRobotModal({ open, onClose, onAdded }) {
           <button
             className="btn-icon"
             style={{ padding: '6px 14px', borderColor: canAdd ? 'var(--accent-bright)' : undefined, color: canAdd ? 'var(--text-h)' : undefined }}
+            data-guide="fleet.confirm"
             disabled={!canAdd}
             onClick={add}
           >
@@ -69,7 +70,7 @@ export function AddRobotModal({ open, onClose, onAdded }) {
         </>
       )}
     >
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <label data-guide="fleet.ip" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         <span style={{ color: 'var(--text-dim)' }}>Robot IP address</span>
         <input
           autoFocus

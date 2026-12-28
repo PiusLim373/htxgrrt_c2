@@ -97,7 +97,7 @@ export function C2PointsWidget({
           </div>
         )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, opacity: disabled ? 0.45 : 1 }}>
+        <div data-guide="graph.place" style={{ display: 'flex', flexDirection: 'column', gap: 4, opacity: disabled ? 0.45 : 1 }}>
           {PIN_TYPES.map((type) => {
             const armed = placingType === type
             const meta = PIN_META[type]
@@ -132,6 +132,7 @@ export function C2PointsWidget({
         </div>
 
         <button
+          data-guide="graph.link"
           disabled={disabled}
           onClick={onToggleLinkMode}
           title={disabled ? 'Expand a map first' : 'Join two points on this map the robot may travel between'}

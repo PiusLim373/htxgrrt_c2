@@ -49,11 +49,11 @@ export function GraphManager({ onEdit, onNew }) {
         <span>GRAPH MANAGER · {graphs?.length ?? '…'}</span>
         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {viewToggle}
-          <button className="btn-icon" style={small} onClick={onNew}>＋ New graph</button>
+          <button data-guide="graphs.new" className="btn-icon" style={small} onClick={onNew}>＋ New graph</button>
           <button className="btn-icon" style={small} onClick={() => setUploading(true)}>⇪ Upload zip</button>
         </span>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
+      <div data-guide="graphs.list" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
         {error && <div style={{ marginBottom: 8, fontSize: 12, color: '#F87171' }}>{error}</div>}
         {graphs && !active && (
           <div style={{ marginBottom: 10, fontSize: 12, color: '#FBBF24' }}>

@@ -34,6 +34,7 @@ export function HubPage({ section, onSection, opened, onOpenMission, missions, r
         {SECTIONS.map((s) => (
           <button
             key={s.id}
+            data-guide={`go.${s.id}`}
             className="btn-icon"
             aria-current={section === s.id ? 'page' : undefined}
             onClick={() => onSection(s.id)}

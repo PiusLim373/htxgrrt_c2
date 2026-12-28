@@ -113,7 +113,7 @@ export function FleetPage({ robots }) {
     <Page
       title="Fleet"
       subtitle={robots.length ? `${robots.length} robot${robots.length === 1 ? '' : 's'} · ${online} online` : 'No robots yet'}
-      actions={<Btn primary icon={PlusIcon} onClick={() => setAdding(true)}>Add robot</Btn>}
+      actions={<Btn primary data-guide="fleet.add" icon={PlusIcon} onClick={() => setAdding(true)}>Add robot</Btn>}
     >
       {moved.map((p) => (
         <div

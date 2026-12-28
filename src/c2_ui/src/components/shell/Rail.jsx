@@ -1,5 +1,5 @@
-// The left rail: Home (the Dashboard), Maps & Graphs, Workflows (with Missions and Schedules), Fleet; Logs and Settings at
-// the bottom.
+// The left rail: Home (the Dashboard), Maps & Graphs, Workflows (with Missions and Schedules), Fleet; the assistant's chat
+// (over any page, so not one itself), Logs and Settings at the bottom.
 const ICON = {
   dashboard: (
     <>
@@ -35,6 +35,12 @@ const ICON = {
       <path d="M9 4v14M15 6v14" />
     </>
   ),
+  chat: (
+    <>
+      <path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 4v-4h-1A1.5 1.5 0 0 1 4 14.5z" />
+      <path d="M8 8.5h8M8 11.8h5" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -59,13 +65,17 @@ export const PAGES = [
   { id: 'settings', label: 'Settings', bottom: true },
 ]
 
+const CHAT = { id: 'chat', label: 'Assistant', toggle: true }
+
 function RailButton({ page, active, badge, onClick }) {
   return (
     <button
       onClick={onClick}
+      data-guide={`rail.${page.id}`}
       title={page.label}
       aria-label={badge ? `${page.label}, ${badge} requesting intervention` : page.label}
-      aria-current={active ? 'page' : undefined}
+      aria-current={active && !page.toggle ? 'page' : undefined}
+      aria-pressed={page.toggle ? active : undefined}
       style={{
         position: 'relative', width: 40, height: 40, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
         cursor: 'pointer', border: `1px solid ${active ? 'var(--accent-bright)' : 'transparent'}`,
@@ -82,7 +92,7 @@ function RailButton({ page, active, badge, onClick }) {
 }
 
 // badges: { page id: count } to draw attention to
-export function Rail({ page, onPage, badges = {} }) {
+export function Rail({ page, onPage, chatOpen, onChat, badges = {} }) {
   const top = PAGES.filter((p) => !p.bottom)
   const bottom = PAGES.filter((p) => p.bottom)
   return (
@@ -94,6 +104,7 @@ export function Rail({ page, onPage, badges = {} }) {
     >
       {top.map((p) => <RailButton key={p.id} page={p} badge={badges[p.id]} active={page === p.id} onClick={() => onPage(p.id)} />)}
       <span style={{ flex: 1 }} />
+      <RailButton page={CHAT} active={chatOpen} onClick={onChat} />
       {bottom.map((p) => <RailButton key={p.id} page={p} active={page === p.id} onClick={() => onPage(p.id)} />)}
     </nav>
   )

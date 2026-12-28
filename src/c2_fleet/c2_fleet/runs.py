@@ -17,8 +17,8 @@ import uuid
 from c2_fleet import traffic
 from c2_fleet.commands import TIMEOUTS, CommandTimeout, GatewayDown, blocker
 from c2_fleet.photos import PhotoTokens
-from c2_fleet.pins import display_name, yaw_to_quaternion
-from c2_fleet.planner import AT_PIN_M, STOP_KEYS, crossings_of, preview
+from c2_fleet.pins import display_name, is_at, yaw_to_quaternion
+from c2_fleet.planner import STOP_KEYS, crossings_of, preview
 from c2_fleet.recovery import carry, crossing_into, try_pose
 
 log = logging.getLogger('c2_fleet.runs')
@@ -329,7 +329,7 @@ class RunExecutor:
         me = robot_pose(view.get('status'))
         if me:
             for c in chargers:
-                if c['map'] == me['map'] and math.hypot(c['x'] - me['x'], c['y'] - me['y']) < AT_PIN_M:
+                if is_at(c, me):
                     raise RunRefused(f'{AT_CHARGER}{display_name(c, raw)}.')
         taken = self._chargers_taken(robot_id, graph, chargers)
         free = [c['id'] for c in chargers if c['id'] not in taken]
@@ -361,7 +361,7 @@ class RunExecutor:
             if index.key_of_pin(c['id']) in held:
                 taken.add(c['id'])
             for o in others:
-                if o and o['map'] == c['map'] and math.hypot(o['x'] - c['x'], o['y'] - c['y']) < AT_PIN_M:
+                if o and is_at(c, o):
                     taken.add(c['id'])
         return taken
 

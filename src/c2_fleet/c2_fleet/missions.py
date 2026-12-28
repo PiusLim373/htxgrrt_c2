@@ -18,8 +18,7 @@ from pathlib import Path
 
 from c2_fleet import flow
 from c2_fleet.commands import TIMEOUTS, CommandTimeout, GatewayDown, blocker
-from c2_fleet.pins import display_name
-from c2_fleet.planner import AT_PIN_M
+from c2_fleet.pins import display_name, is_at
 from c2_fleet.returns import AutoReturn
 from c2_fleet.runs import FINAL as RUN_FINAL
 from c2_fleet.runs import RESTARTED, RunRefused, not_walking, plan_ok, robot_pose
@@ -359,8 +358,7 @@ class MissionEngine:
         pose = robot_pose((self._robot(robot_id) or {}).get('status'))
         graph = self._ex.graphs.active_graph() or {'pins': []}
         pin = next((p for p in graph['pins'] if p['id'] == pin_id), None)
-        return bool(pose and pin) and pose['map'] == pin['map'] \
-            and math.hypot(pin['x'] - pose['x'], pin['y'] - pose['y']) < AT_PIN_M
+        return bool(pose and pin) and is_at(pin, pose)
 
     def _queue(self):
         return sorted((m for m in self._live.values() if m['state'] == 'queued'),
@@ -745,8 +743,7 @@ class MissionEngine:
             return None, ''
         for p in graph['pins']:
             if p.get('type') == 'action' and p.get('source') != 'mapping' \
-                    and p['map'] == pose['map'] \
-                    and math.hypot(p['x'] - pose['x'], p['y'] - pose['y']) < AT_PIN_M:
+                    and is_at(p, pose):
                 return p['id'], display_name(p, graph['pins'])
         return None, f'{self._ex.graphs.map_label(pose["map"])} ' \
                      f'({pose["x"]:.1f}, {pose["y"]:.1f})'

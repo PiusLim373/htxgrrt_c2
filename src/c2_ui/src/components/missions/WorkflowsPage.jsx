@@ -46,6 +46,7 @@ export function WorkflowsPage({ store, active, robotTypes, onEditing, onStart })
             </button>
           )}
           <button
+            data-guide="workflows.new"
             className="btn-icon" style={small} disabled={!loaded || !startGraph}
             title={loaded && !startGraph ? 'Make a graph first: a workflow needs its waypoints' : undefined}
             onClick={() => open({ id: newWorkflowId(), name: 'New workflow', graph_id: startGraph, priority: 50, robot_type: null, blocks: [] }, true)}
@@ -54,7 +55,7 @@ export function WorkflowsPage({ store, active, robotTypes, onEditing, onStart })
           </button>
         </span>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
+      <div data-guide="workflows.list" style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
         {(error || failed) && <div role="alert" style={{ marginBottom: 8, fontSize: 12, color: 'var(--danger)' }}>{failed || error}</div>}
         {active.loaded && !active.graphId && <div style={{ marginBottom: 10, fontSize: 12, color: 'var(--warning)' }}>No active graph. Activate one in Graph Manager to see its workflows.</div>}
         {loaded && active.graphId && own.length === 0 && (

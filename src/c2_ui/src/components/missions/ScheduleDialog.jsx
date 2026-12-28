@@ -93,7 +93,7 @@ export function ScheduleDialog({ schedule, start, workflows, graph, robots, onCl
   }
   return (
     <Modal
-      open title={schedule ? 'SCHEDULE' : 'NEW SCHEDULE'} width={600} onClose={onClose}
+      open title={schedule ? 'SCHEDULE' : 'NEW SCHEDULE'} guide="schedule.form" width={600} onClose={onClose}
       footer={(
         <>
           {schedule && <Btn danger icon={TrashIcon} disabled={busy} onClick={() => setRemoving(true)}>Delete</Btn>}
@@ -101,7 +101,7 @@ export function ScheduleDialog({ schedule, start, workflows, graph, robots, onCl
             {error || problem || whenText(cleanWhen(form.when))}
           </span>
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn primary icon={SaveIcon} disabled={Boolean(problem) || busy} onClick={save}>Save</Btn>
+          <Btn primary data-guide="schedule.save" icon={SaveIcon} disabled={Boolean(problem) || busy} onClick={save}>Save</Btn>
         </>
       )}
     >

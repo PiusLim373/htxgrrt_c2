@@ -30,6 +30,7 @@ export function RelocalizeSteps({ state, posePin, mapLabel, placeHint, blocker, 
   const sending = state === 'sending'
   return (
     <div
+      data-guide="dashboard.pose"
       style={{
         display: 'flex', flexDirection: 'column', gap: 10, padding: 12,
         borderTop: `1px solid color-mix(in srgb, ${POSE} 40%, transparent)`,

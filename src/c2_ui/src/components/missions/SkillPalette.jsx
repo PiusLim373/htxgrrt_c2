@@ -4,7 +4,7 @@ import { SkillIcon } from './SkillIcon'
 // The skills to drag into the flow, by group.
 export function SkillPalette({ begin, onAdd }) {
   return (
-    <aside className="wf-side" style={{ width: 218, borderRight: '1px solid var(--border)' }} aria-label="Skills">
+    <aside data-guide="wf.skills" className="wf-side" style={{ width: 218, borderRight: '1px solid var(--border)' }} aria-label="Skills">
       <div className="wf-side-title">Skills</div>
       {GROUPS.map((g) => (
         <section key={g.id} className="wf-group" style={{ '--c': `var(--skill-${g.id})` }}>

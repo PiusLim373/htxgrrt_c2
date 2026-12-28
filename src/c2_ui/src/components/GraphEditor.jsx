@@ -262,7 +262,7 @@ function NewGraphForm({ graphs, maps, onCreate, onImport }) {
     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 24, display: 'flex', gap: 20, justifyContent: 'center', flexWrap: 'wrap', alignItems: 'flex-start' }}>
       <div className="panel" style={card}>
         <div className="panel-header"><span>NEW GRAPH</span></div>
-        <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div data-guide="graph.form" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5 }}>
             Name the graph and pick the maps it covers. Pick several to join them with Map
             Switches. You can add more maps later.
@@ -293,6 +293,7 @@ function NewGraphForm({ graphs, maps, onCreate, onImport }) {
           <button
             className="btn-icon"
             style={{ fontSize: 12, padding: '8px 12px', borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }}
+            data-guide="graph.create"
             disabled={!ready}
             onClick={() => onCreate(name, chosen)}
             title={!named ? 'Finish the name first' : !chosen.length ? 'Pick at least one map' : undefined}
@@ -1313,6 +1314,7 @@ export function GraphEditor({ graphId = null, onClose }) {
               className="btn-icon"
               style={{ fontSize: 11, padding: '2px 10px', textTransform: 'none', letterSpacing: 0 }}
               onClick={() => confirmLeave(closeGraph)}
+              data-guide="graph.back"
               title="Back to Graph Manager"
             >
               ← All graphs
@@ -1823,6 +1825,7 @@ export function GraphEditor({ graphId = null, onClose }) {
             }}
             disabled={!dirty || storeStatus === 'saving'}
             onClick={saveNow}
+            data-guide="graph.save"
             title="Save (Ctrl+S)"
           >
             <SaveIcon size={13} />Save

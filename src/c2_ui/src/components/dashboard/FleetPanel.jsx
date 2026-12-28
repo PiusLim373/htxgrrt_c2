@@ -15,6 +15,7 @@ export function FleetPanel({ robots, selectedId, onSelect, mapLabel, onPause, on
       </div>
       {/* A click on the list's empty space deselects every robot */}
       <div
+        data-guide="dashboard.robots"
         onClick={(e) => { if (e.target === e.currentTarget) onSelect(NO_ROBOT) }}
         style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}
       >

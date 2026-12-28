@@ -7,8 +7,8 @@ import path from 'node:path'
 
 const ID_RE = /^[A-Za-z0-9_@.-]{1,128}$/
 const FILE_RE = /^[A-Za-z0-9_@.-]{1,200}\.(jpg|png)$/
-const okId = (s) => ID_RE.test(s) && !s.includes('..')
-const okFile = (s) => FILE_RE.test(s) && !s.includes('..')
+export const okId = (s) => ID_RE.test(s) && !s.includes('..')
+export const okFile = (s) => FILE_RE.test(s) && !s.includes('..')
 
 export function routePhotosRouter({ photosDir }) {
   const router = express.Router()

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ALL, alarmsOf, choose, clear, close, dropSpots, enlarge, feedsOf, isOpen, load, nearestSpot, place, raise, saved, show, toggle } from '../src/lib/cameras.js'
+import { ALL, alarmsOf, choose, clear, close, dropSpots, enlarge, feedsOf, isOpen, load, nearestSpot, open, place, raise, saved, show, toggle } from '../src/lib/cameras.js'
 
 const start = (over = {}) => ({ ...load(null), ...over })
 const pins = (s) => s.pins.join(' ')
@@ -167,4 +167,14 @@ test('when the page opens: one still waiting shows, an old reported one does not
 
 test('a failed skill that waits is no anomaly', () => {
   assert.deepEqual(alarmsOf(new Map(), [mission({ anomaly: hit(1), need: { kind: 'failed', at: 2 } })], 0).active, {})
+})
+
+test('the assistant opens a robot, with one camera or all, and never closes it', () => {
+  let s = open(start({ shown: false }), 'a')
+  assert.ok(isOpen(s, 'a'))
+  s = open(open(s, 'a', ALL), 'a')
+  assert.equal(pins(s), 'a')
+  assert.equal(feedsOf(s, 'a', ['front', 'rear']).all, true)
+  s = open(s, 'a', 'rear')
+  assert.deepEqual([feedsOf(s, 'a', ['front', 'rear']).large, feedsOf(s, 'a', ['front', 'rear']).all], ['rear', false])
 })

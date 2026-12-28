@@ -2,9 +2,9 @@
 // cards, buttons with an icon, a segmented choice and a tone pill.
 import { TEXT_TONE } from '../dashboard/ui'
 
-export function Page({ title, subtitle, actions, width = 1080, children, fill = false }) {
+export function Page({ title, subtitle, actions, width = 1080, children, fill = false, guide }) {
   return (
-    <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: fill ? 'hidden' : 'auto', display: 'flex', justifyContent: 'center' }}>
+    <div data-guide={guide} style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: fill ? 'hidden' : 'auto', display: 'flex', justifyContent: 'center' }}>
       <div
         style={{
           width: '100%', maxWidth: width, padding: '14px 18px 24px', display: 'flex', flexDirection: 'column', gap: 14,

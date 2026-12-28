@@ -1,0 +1,127 @@
+{
+  "_help": "Each guide blinks one element after the other. at: the data-guide name of the element in the UI. nav: true on the steps that only lead to the page; they are skipped when the user is already there. next: true when the step is not a click on that element; the user presses Next. when: tells the LLM when to use it.",
+  "guides": [
+    {
+      "id": "create_workflow", "title": "Create a workflow", "when": "make a new workflow (a job of skills, like a patrol)",
+      "steps": [
+        { "at": "rail.missions", "nav": true, "text": "Open Workflows, Missions and Schedules." },
+        { "at": "go.workflows", "nav": true, "text": "Choose Workflows." },
+        { "at": "workflows.new", "nav": true, "text": "Click New workflow." },
+        { "at": "wf.skills", "next": true, "text": "Drag skills into the flow, or double-click one to add it at the end." },
+        { "at": "wf.settings", "next": true, "text": "Click a skill in the flow to set it up here, such as which waypoint to go to. With no skill selected, you can name the workflow." },
+        { "at": "wf.save", "text": "Click Save when no skill is marked red." }
+      ]
+    },
+    {
+      "id": "edit_workflow", "title": "Edit a workflow", "when": "change a workflow that exists: add, move, set up or remove its skills, or rename it",
+      "steps": [
+        { "at": "rail.missions", "nav": true, "text": "Open Workflows, Missions and Schedules." },
+        { "at": "go.workflows", "nav": true, "text": "Choose Workflows." },
+        { "at": "workflows.list", "nav": true, "text": "Click the workflow to open it." },
+        { "at": "wf.skills", "next": true, "text": "Drag a skill from here into the flow, or double-click one to add it at the end." },
+        { "at": "wf.settings", "next": true, "text": "Click a skill in the flow to change it here. With no skill selected, you can rename the workflow." },
+        { "at": "wf.save", "text": "Click Save when no skill is marked red." }
+      ]
+    },
+    {
+      "id": "start_mission", "title": "Start a mission", "when": "run a workflow on a robot now",
+      "steps": [
+        { "at": "rail.missions", "nav": true, "text": "Open Workflows, Missions and Schedules." },
+        { "at": "go.missions", "nav": true, "text": "Choose Missions." },
+        { "at": "missions.new", "nav": true, "text": "Click New mission." },
+        { "at": "mission.form", "next": true, "text": "Pick the workflow, check its waypoints, then pick a robot or leave it on Best robot." },
+        { "at": "mission.start", "text": "Start it. If no robot is free, it waits in the queue." }
+      ]
+    },
+    {
+      "id": "answer_alert", "title": "Answer an intrusion or fire alert", "when": "look at the photos of an intrusion or fire alert and decide how its mission goes on",
+      "steps": [
+        { "at": "rail.missions", "nav": true, "text": "Open Workflows, Missions and Schedules." },
+        { "at": "go.missions", "nav": true, "text": "Choose Missions." },
+        { "at": "missions.list", "text": "Click the mission that needs you." },
+        { "at": "mission.answer", "next": true, "text": "Look at the photo first, then choose Retry, Go to next skill or Cancel mission." }
+      ]
+    },
+    {
+      "id": "create_schedule", "title": "Create a schedule", "when": "start missions by themselves at set times or days",
+      "steps": [
+        { "at": "rail.missions", "nav": true, "text": "Open Workflows, Missions and Schedules." },
+        { "at": "go.schedules", "nav": true, "text": "Choose Schedules." },
+        { "at": "schedules.new", "nav": true, "text": "Click New schedule." },
+        { "at": "schedule.form", "next": true, "text": "Set when it repeats, the workflow it starts and the robot." },
+        { "at": "schedule.save", "text": "Click Save. The starts then show in the calendar." }
+      ]
+    },
+    {
+      "id": "add_robot", "title": "Add a robot", "when": "register a new robot in the fleet",
+      "steps": [
+        { "at": "rail.fleet", "nav": true, "text": "Open Fleet." },
+        { "at": "fleet.add", "nav": true, "text": "Click Add robot." },
+        { "at": "fleet.ip", "next": true, "text": "Type the robot's IP address. The robot must be on and set to call this C2 (C2_IP). Its details appear when C2 hears it." },
+        { "at": "fleet.confirm", "text": "Click Add robot." }
+      ]
+    },
+    {
+      "id": "create_graph", "title": "Create a graph", "when": "make a new graph: place waypoints and links on a map",
+      "steps": [
+        { "at": "rail.maps", "nav": true, "text": "Open Maps and Graphs." },
+        { "at": "go.graphs", "nav": true, "text": "Choose Graph Manager." },
+        { "at": "graphs.new", "nav": true, "text": "Click New graph." },
+        { "at": "graph.form", "next": true, "text": "Name the graph and tick the maps it covers." },
+        { "at": "graph.create", "text": "Click Create." },
+        { "at": "graph.place", "next": true, "text": "Pick a waypoint type, then click on the map to place it. With several maps, click one first to open it." },
+        { "at": "graph.link", "next": true, "text": "Turn this on, then click two waypoints to link them." },
+        { "at": "graph.save", "text": "Click Save." },
+        { "at": "graph.back", "text": "Go back to all graphs." },
+        { "at": "graphs.list", "next": true, "text": "To use it, choose Activate on the graph. Every robot then uses this graph." }
+      ]
+    },
+    {
+      "id": "import_map", "title": "Import a map", "when": "get a map into C2 from a robot, or upload one from files",
+      "steps": [
+        { "at": "rail.maps", "nav": true, "text": "Open Maps and Graphs." },
+        { "at": "go.maps", "nav": true, "text": "Choose Map Manager." },
+        { "at": "maps.import", "nav": true, "text": "Click Import from robot. To use files instead, click Upload beside it." },
+        { "at": "import.form", "next": true, "text": "Pick the robot, then Import beside the map you want." }
+      ]
+    },
+    {
+      "id": "relocalize", "title": "Relocalize a robot", "when": "tell a lost or not localized robot where it is",
+      "steps": [
+        { "at": "rail.dashboard", "nav": true, "text": "Open Home." },
+        { "at": "dashboard.robots", "next": true, "text": "Click the robot to select it." },
+        { "at": "dashboard.relocalize", "text": "Click Relocalize." },
+        { "at": "dashboard.pose", "next": true, "text": "Click on the map where the robot really is, drag the ring to the way it faces, then Send pose." }
+      ]
+    },
+    {
+      "id": "send_from_map", "title": "Send a robot from the map", "when": "send a robot by hand on the Dashboard, without the chat",
+      "steps": [
+        { "at": "rail.dashboard", "nav": true, "text": "Open Home." },
+        { "at": "dashboard.map", "next": true, "text": "Click a Point of Interest, Home, Staging or Charger on the map. Then pick the robot and Go through links." }
+      ]
+    },
+    {
+      "id": "see_logs", "title": "Find what happened", "when": "where the event log is",
+      "steps": [
+        { "at": "rail.logs", "nav": true, "text": "Open Logs." },
+        { "at": "logs.page", "next": true, "text": "Everything that happened, newest first. Filter by robot, type or time." }
+      ]
+    },
+    {
+      "id": "past_missions", "title": "See past missions", "when": "where ended missions, their photos and results are",
+      "steps": [
+        { "at": "rail.missions", "nav": true, "text": "Open Workflows, Missions and Schedules." },
+        { "at": "go.missions", "nav": true, "text": "Choose Missions." },
+        { "at": "missions.view", "next": true, "text": "Choose History, then click a mission to open it." }
+      ]
+    },
+    {
+      "id": "settings", "title": "Open Settings", "when": "change the light or dark theme, the automatic return to a charger, or how long logs are kept",
+      "steps": [
+        { "at": "rail.settings", "nav": true, "text": "Open Settings." },
+        { "at": "settings.page", "next": true, "text": "Theme, return to a charger after a mission, and how long logs are kept." }
+      ]
+    }
+  ]
+}

@@ -20,7 +20,7 @@ export function Intervention({ ref, mission: m, busy, picture, side, style, onRe
   const ask = m.need.kind === 'ask'
   const touch = () => setSeen(true)
   return (
-    <div ref={ref} role="alert" className={`ms-ask ${side ? 'ms-ask-side' : 'ms-ask-below'}${seen ? ' ms-ask-seen' : ''}`} style={style} onPointerDown={touch} onFocus={touch}>
+    <div ref={ref} data-guide="mission.answer" role="alert" className={`ms-ask ${side ? 'ms-ask-side' : 'ms-ask-below'}${seen ? ' ms-ask-seen' : ''}`} style={style} onPointerDown={touch} onFocus={touch}>
       <div style={{ display: 'flex', gap: 10 }}>
         <WarnIcon size={21} className="ms-ask-sign" />
         <div style={{ minWidth: 0 }}>

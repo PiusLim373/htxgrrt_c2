@@ -59,6 +59,26 @@ Map Switch pairs, link them, and Save. Activate the graph (⋯ menu) to send it 
 
 ![Send a goal](docs/04_send_goal.png)
 
+## Assistant
+
+The chat button in the left panel opens the assistant: it answers from C2's live data, proposes commands for robots,
+missions and schedules (sent only after you confirm; a pause is sent at once) and shows on screen how things are done.
+
+- When a mission needs an operator, it explains what went wrong and offers Retry, Go to next skill and Cancel.
+  Intrusion and fire alerts are decided on the Missions page only, where the photos are.
+- It shows pictures in the chat: a robot's camera now, and the photos and alerts of missions. The LLM gets them too, so
+  they go to the `C2_LLM_URL` server. It can also open a robot's live camera on the Dashboard.
+- The LLM reads its instructions slowly the first time. C2 has it do that in the background once the model is loaded, and
+  again within about a minute after you change a file of `app/c2_llm/`.
+- It has no tools to edit workflows, maps or graphs, or to delete anything. `server/test/assistantMissions.test.js`
+  lists every tool it has, so a new one can't slip in.
+
+- It needs an [Ollama](https://ollama.com) server with a model that supports tools and images. Set `C2_LLM_*` in
+  `app/.env` (see `.env.example`), then `docker compose -f app/c2-compose.yaml --env-file app/.env up -d c2_ui`.
+- `app/c2_llm/` holds its instructions, read again for every message: `system_prompt.txt` (who it is), `rules.md` (how
+  it behaves), `knowledge.md` (C2's words and pages) and `guides.json` (the on-screen guides).
+- A guide's step names a UI element by its `data-guide`. Rename one in the UI and `npm test` fails until the guide follows.
+
 ## Mock robots (testing)
 
 Fake robots that speak C2's robot interface (handshake, MQTT status and commands) with simple

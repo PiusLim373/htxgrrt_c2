@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { degFromYaw } from '../../navplan_tester/lib/quat'
-import { returnLine, battery, navBadge, robotAlerts } from '../../lib/c2Status'
+import { atWaypoint, returnLine, battery, navBadge, robotAlerts } from '../../lib/c2Status'
 import { stopsReached } from '../../lib/c2Steps'
 import { C2PinGlyph } from '../ui/C2PinGlyph'
 import { BatteryIcon, CameraIcon, ChevronIcon, ExternalIcon, FlagIcon, MapPinIcon, MapsIcon, RelocalizeIcon, StandingIcon } from '../ui/Icons'
@@ -108,10 +108,10 @@ function Alert({ alert, d }) {
   )
 }
 
-function Tool({ hint, disabled, onClick, children, expanded, attention }) {
+function Tool({ hint, disabled, onClick, children, expanded, attention, guide }) {
   return (
     <Hint text={hint} style={{ flex: 1 }}>
-      <button className={attention ? 'c2-tool c2-tool-attention' : 'c2-tool'} disabled={disabled} onClick={onClick} aria-expanded={expanded}>{children}</button>
+      <button data-guide={guide} className={attention ? 'c2-tool c2-tool-attention' : 'c2-tool'} disabled={disabled} onClick={onClick} aria-expanded={expanded}>{children}</button>
     </Hint>
   )
 }
@@ -121,6 +121,8 @@ export function RobotDetails({ d }) {
   const [open, setOpen] = useState(false)
   const { fleetRobot, status, live, mapLabel } = d
   const pose = live && d.robot?.position ? d.robot : null
+  const waypoint = live ? atWaypoint(fleetRobot) : null
+  const yaw = pose ? `${Math.round(degFromYaw(pose.yaw)) % 360}°` : null
   const locStatus = status?.localization_status ?? ''
   const planStatus = status?.current_navplan_status ?? ''
   const batt = battery(live, status?.battery_percentage, status?.navigation_state)
@@ -157,13 +159,16 @@ export function RobotDetails({ d }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ flex: 1, display: 'flex', gap: 14 }}>
-            <Reading label="X" value={pose?.position.x.toFixed(2)} unit="m" />
-            <Reading label="Y" value={pose?.position.y.toFixed(2)} unit="m" />
-            <Reading label="YAW" value={pose ? `${Math.round(degFromYaw(pose.yaw)) % 360}°` : null} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <Reading label="WAYPOINT" value={waypoint} clip />
           </div>
           <RobotWarn warnings={d.warnings} size={18} />
           <NavBadge live={live} navState={d.navState} />
+        </div>
+        <div style={{ display: 'flex', gap: 14 }}>
+          <Reading label="X" value={pose?.position.x.toFixed(2)} unit="m" />
+          <Reading label="Y" value={pose?.position.y.toFixed(2)} unit="m" />
+          <Reading label="YAW" value={yaw} />
         </div>
 
         <RobotControls robot={fleetRobot} busy={d.rowBusy} onPause={d.onPause} onCancel={d.onCancel} onRelease={d.onRelease} onCharge={d.onCharge} chargeBlock={d.chargeBlock} />
@@ -209,7 +214,7 @@ export function RobotDetails({ d }) {
       ) : (
         <>
           <div style={{ display: 'flex', borderTop: '1px solid var(--border)' }}>
-            <Tool hint={d.relocBlock ?? 'Show C2 where the robot really is, on its map'} disabled={d.relocBlocked} onClick={d.onStartReloc}>
+            <Tool guide="dashboard.relocalize" hint={d.relocBlock ?? 'Show C2 where the robot really is, on its map'} disabled={d.relocBlocked} onClick={d.onStartReloc}>
               <RelocalizeIcon size={14} />Relocalize
             </Tool>
             <Tool
@@ -226,6 +231,7 @@ export function RobotDetails({ d }) {
             <div style={{ overflow: 'hidden', minHeight: 0 }}>
               <div className="npt-reveal-body" style={{ padding: '8px 12px 10px', borderTop: '1px solid var(--border)', opacity: open ? 1 : 0 }}>
                 <DetailRow label="MAP" value={live && d.robotMap ? `${mapLabel(d.robotMap)} · ${d.robotMap.slice(0, 8)}` : ''} />
+                <DetailRow label="WAYPOINT ID" value={live ? fleetRobot.at_waypoint?.id : ''} />
                 <DetailRow label="ROBOT MODE" value={live ? status?.robot_mode : ''} />
                 <DetailRow label="LOCALIZATION" value={live ? locStatus : ''} tone={LOC_TONE[locStatus]} />
                 <DetailRow label="NAVPLAN" value={live && status?.current_navplan_id ? String(status.current_navplan_id) : ''} />

@@ -30,6 +30,7 @@ export function MapsAndGraphsPage({ tab, onTab, homeTick = 0 }) {
         {TABS.map((t) => (
           <button
             key={t.id}
+            data-guide={`go.${t.id}`}
             className="btn-icon"
             onClick={() => onTab(t.id)}
             style={{ fontSize: 12, padding: '5px 14px', ...(tab === t.id && { borderColor: 'var(--accent-bright)', color: 'var(--text-h)' }) }}

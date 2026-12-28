@@ -1,7 +1,7 @@
-// A centred dialog over a dimmed page; Escape or the backdrop closes it.
+// A centred dialog over a dimmed page; Escape or the backdrop closes it. guide: its data-guide name.
 import { useEffect } from 'react'
 
-export function Modal({ open, title, onClose, width = 460, children, footer }) {
+export function Modal({ open, title, onClose, width = 460, guide, children, footer }) {
   useEffect(() => {
     if (!open) return undefined
     const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
@@ -19,7 +19,7 @@ export function Modal({ open, title, onClose, width = 460, children, footer }) {
           <span>{title}</span>
           <button className="btn-icon" style={{ fontSize: 11, padding: '0 8px' }} onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <div style={{ padding: 14, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
+        <div data-guide={guide} style={{ padding: 14, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12 }}>
           {children}
         </div>
         {footer && <div style={{ padding: '0 14px 14px', display: 'flex', gap: 8, justifyContent: 'flex-end' }}>{footer}</div>}

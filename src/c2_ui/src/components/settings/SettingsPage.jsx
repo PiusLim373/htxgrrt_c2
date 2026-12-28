@@ -93,7 +93,7 @@ function AutoReturn() {
 
 export function SettingsPage({ theme, onTheme }) {
   return (
-    <Page title="Settings" subtitle="How C2 looks and what it keeps. Robots are managed on the Fleet page." width={820}>
+    <Page guide="settings.page" title="Settings" subtitle="How C2 looks and what it keeps. Robots are managed on the Fleet page." width={820}>
       <Card title="Appearance">
         <Row label="Theme" hint="Applies to this browser only.">
           <Segmented label="Theme" value={theme} options={THEMES} onChange={onTheme} />

@@ -45,6 +45,12 @@ export function toggle(s, id) {
   return { ...used(s, id), pins: s.pins.includes(id) ? s.pins : [...s.pins, id], shown: true }
 }
 
+// Opens it (or leaves it open), with a camera of it chosen. camera: one, ALL, or null.
+export function open(s, id, camera = null) {
+  const next = { ...used(s, id), pins: s.pins.includes(id) ? s.pins : [...s.pins, id], shown: true }
+  return camera ? choose(next, id, camera) : next
+}
+
 export const show = (s, shown) => ({ ...s, shown, hid: false, focus: shown ? s.focus : null })
 export const resize = (s, width) => ({ ...s, width })
 export const enlarge = (s, id) => (id ? { ...used(s, id), focus: id } : { ...s, focus: null })

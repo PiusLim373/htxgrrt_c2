@@ -59,6 +59,9 @@ export function routeLine(robot) {
   return `To ${run.target?.name ?? '?'} · priority ${run.priority ?? 50}`
 }
 
+// The waypoint a robot stands at, as c2_fleet says: its name, else its id. Null: not at one
+export const atWaypoint = (robot) => robot.at_waypoint?.name?.trim() || robot.at_waypoint?.id || null
+
 // A robot C2 sends back to a charger after its mission: where it goes or what it waits for, or null.
 export function returnLine(robot) {
   const run = robot?.run

@@ -196,6 +196,7 @@ export function WorkflowEditor({ initial, isNew, graphs, robotTypes, activeGraph
             fontSize: 11, padding: '5px 14px', display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600,
             ...(dirty && !empty && { borderColor: 'var(--accent-bright)', background: 'var(--accent-bright)', color: '#fff' }),
           }}
+          data-guide="wf.save"
           disabled={!dirty || empty || saving}
           onClick={saveNow}
           title={empty ? 'Add at least one skill first' : 'Save (Ctrl+S)'}

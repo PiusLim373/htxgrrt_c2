@@ -70,12 +70,12 @@ export function NewMission({ start, workflows, graph, onClose, onCreated }) {
       : form.robot_id ? `Waits in the queue for ${form.robot_id}.` : 'No robot is free: waits in the queue.'
   return (
     <Modal
-      open title="NEW MISSION" width={1080} onClose={onClose}
+      open title="NEW MISSION" guide="mission.form" width={1080} onClose={onClose}
       footer={(
         <>
           <span style={{ flex: 1, alignSelf: 'center', fontSize: 12, color: error ? 'var(--danger)' : 'var(--text)' }} role={error ? 'alert' : 'status'}>{error || outcome}</span>
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn primary icon={PlayIcon} disabled={!ready || busy || chosen?.able === false} onClick={submit}>{chosen && !chosen.why ? 'Start mission' : 'Add to queue'}</Btn>
+          <Btn primary data-guide="mission.start" icon={PlayIcon} disabled={!ready || busy || chosen?.able === false} onClick={submit}>{chosen && !chosen.why ? 'Start mission' : 'Add to queue'}</Btn>
         </>
       )}
     >

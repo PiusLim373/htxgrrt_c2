@@ -19,13 +19,14 @@ from c2_fleet.event_log import KINDS, MAX_RETENTION_DAYS, SEVERITIES
 from c2_fleet.maps import maps_hash
 from c2_fleet.missions import FINAL, MissionRefused
 from c2_fleet.photos import MAX_UPLOAD_BYTES, safe_id, save_set
-from c2_fleet.pins import display_name
-from c2_fleet.runs import RunRefused
+from c2_fleet.pins import display_name, waypoint_at
+from c2_fleet.runs import RunRefused, robot_pose
 from c2_fleet.schedules import BadSchedule
 
 router = APIRouter()
 
 WS_PERIOD_SEC = 0.2
+PINS_SEC = 1.0
 SHOT_RE = re.compile(r'^(shot|incident)_[0-9]{1,6}$')
 
 
@@ -206,8 +207,27 @@ def handshake(body: Handshake, request: Request):
     }
 
 
-def with_run(state, view, now):
-    """A registry view plus its robot's run (active, or ended under a minute ago) and mission."""
+async def graph_pins(state):
+    """The active graph's pins, read at most once a second and off the event loop."""
+    if not state.executor:
+        return []
+    at, pins = getattr(state, 'pins_read', (0.0, []))
+    if time.monotonic() - at > PINS_SEC:
+        state.pins_read = (time.monotonic(), pins)   # others use the old ones meanwhile
+        try:
+            pins = (await asyncio.to_thread(state.executor.graphs.active_graph) or {}).get('pins', [])
+        except Exception:  # noqa: BLE001  no Mongo: keep the last ones
+            return pins
+        state.pins_read = (time.monotonic(), pins)
+    return pins
+
+
+def with_run(state, view, now, pins):
+    """A registry view plus the waypoint its robot stands at, its run (active, or ended under a
+    minute ago) and mission."""
+    status = view['status'] or {}
+    known = view['online'] and status.get('localization_status') == 'localized'
+    view['at_waypoint'] = waypoint_at(pins, robot_pose(status)) if known else None
     ex = state.executor
     view['mission'] = ex.mission_of(view['robot_id']) if ex else None
     view['run'] = ex.view_for(view['robot_id'], now) if ex else None
@@ -215,23 +235,25 @@ def with_run(state, view, now):
     return view
 
 
-def robot_views(state, now):
-    return [with_run(state, v, now) for v in state.registry.snapshot(now)]
+def robot_views(state, now, pins):
+    return [with_run(state, v, now, pins) for v in state.registry.snapshot(now)]
 
 
 # Async on purpose: run views are read on the event loop, where runs change
 @router.get('/robots')
 async def robots(request: Request):
-    return robot_views(request.app.state, time.time())
+    pins = await graph_pins(request.app.state)
+    return robot_views(request.app.state, time.time(), pins)
 
 
 @router.get('/robots/{robot_id}')
 async def robot(robot_id: str, request: Request):
+    pins = await graph_pins(request.app.state)
     now = time.time()
     entry = request.app.state.registry.get(robot_id, now)
     if entry is None:
         raise HTTPException(status_code=404, detail='unknown robot')
-    return with_run(request.app.state, entry, now)
+    return with_run(request.app.state, entry, now, pins)
 
 
 @router.get('/pending')
@@ -735,7 +757,8 @@ async def ws(websocket: WebSocket):
     try:
         while True:
             ex = state.executor
-            await websocket.send_json({'robots': robot_views(state, time.time()),
+            pins = await graph_pins(state)
+            await websocket.send_json({'robots': robot_views(state, time.time(), pins),
                                        'missions': state.missions.summaries()
                                        if state.missions else [],
                                        'traffic': ex.traffic_view() if ex else {'held': []}})

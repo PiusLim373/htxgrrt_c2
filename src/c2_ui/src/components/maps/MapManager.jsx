@@ -100,7 +100,7 @@ export function MapManager({ onEditing }) {
         <span>MAP MANAGER · {maps?.length ?? '…'}</span>
         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           {viewToggle}
-          <button className="btn-icon" style={small} onClick={() => setImporting(true)}>⇩ Import from robot</button>
+          <button data-guide="maps.import" className="btn-icon" style={small} onClick={() => setImporting(true)}>⇩ Import from robot</button>
           <button className="btn-icon" style={small} onClick={() => setUploading(true)}>⇪ Upload</button>
         </span>
       </div>

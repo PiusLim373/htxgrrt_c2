@@ -77,7 +77,7 @@ export function SchedulesPage({ missions, robots, workflows, graph, active, onOp
     <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 8 }}>
       <div className="panel" style={{ width: 300, flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
         <div style={{ padding: 10, borderBottom: '1px solid var(--border)' }}>
-          <Btn primary icon={PlusIcon} disabled={!ready} onClick={() => setEditing({ start: null })} style={{ width: '100%' }}>New schedule</Btn>
+          <Btn primary data-guide="schedules.new" icon={PlusIcon} disabled={!ready} onClick={() => setEditing({ start: null })} style={{ width: '100%' }}>New schedule</Btn>
         </div>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
           {(error || (failed && !opened)) && <span role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>{failed || error}</span>}

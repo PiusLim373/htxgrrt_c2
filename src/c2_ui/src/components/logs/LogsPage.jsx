@@ -108,6 +108,7 @@ export function LogsPage({ robots, missions, onOpenMission }) {
 
   return (
     <Page
+      guide="logs.page"
       fill
       width={1400}
       title="Logs"

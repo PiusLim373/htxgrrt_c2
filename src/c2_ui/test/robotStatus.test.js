@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { isBarePrefix, todayPrefix } from '../src/lib/dates.js'
-import { battery, navBadge, robotAlerts, robotWarnings, returnLine, showsCharge, routeLine } from '../src/lib/c2Status.js'
+import { atWaypoint, battery, navBadge, robotAlerts, robotWarnings, returnLine, showsCharge, routeLine } from '../src/lib/c2Status.js'
 import { readyChecks } from '../src/lib/c2Steps.js'
 
 const loc = { ok: true, text: 'Localized on Room A' }
@@ -118,4 +118,10 @@ test('a robot on its way back to a charger, or waiting to go, says so', () => {
   assert.equal(returnLine({ online: true, run: { ...run, origin: 'operator' } }), null)
   assert.equal(returnLine({ online: true, run: null, returning: { why: 'No free charger.' } }), 'Waiting to return to a charger: No free charger.')
   assert.equal(returnLine({ online: true, run: null, returning: { why: '' } }), null)
+})
+
+test('a robot at a waypoint shows its name, else its id, else its pose', () => {
+  assert.equal(atWaypoint({ at_waypoint: { id: 'p1', name: 'POI2' } }), 'POI2')
+  assert.equal(atWaypoint({ at_waypoint: { id: 'p1', name: ' ' } }), 'p1')
+  assert.equal(atWaypoint({ at_waypoint: null }), null)
 })

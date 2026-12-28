@@ -5,6 +5,7 @@
 //   /api/c2/workflows    workflows, each tied to a graph (workflows.js)
 //   /api/maps2d, /api/robots/:id/maps, /api/c2maps   C2's map store (maps.js)
 //   /api/route-photos    photos of route POIs, written by c2_fleet (routePhotos.js)
+//   /api/assistant       the chat with the local LLM (assistant.js)
 //   /api/fleet/*         proxied to c2_fleet (HTTP + websocket)
 import express from 'express'
 import path from 'node:path'
@@ -17,6 +18,7 @@ import { createMapStore } from './mapStore.js'
 import { mapsRouter } from './maps.js'
 import { routePhotosRouter } from './routePhotos.js'
 import { workflowsRouter } from './workflows.js'
+import { assistantRouter } from './assistant.js'
 
 const HEALTH_TIMEOUT_MS = 2000
 
@@ -29,7 +31,7 @@ async function fleetUp(fleetUrl) {
   }
 }
 
-export async function createApp({ mongoUrl, db, mapsDir, photosDir = '/data/photos', fleetUrl, distDir = null }) {
+export async function createApp({ mongoUrl, db, mapsDir, photosDir = '/data/photos', fleetUrl, distDir = null, assistant = null }) {
   const client = new MongoClient(mongoUrl, { serverSelectionTimeoutMS: 3000 })
   const database = client.db(db)
   const app = express()
@@ -71,6 +73,8 @@ export async function createApp({ mongoUrl, db, mapsDir, photosDir = '/data/phot
   app.use(mapsRouter({ store, fleetUrl, graphs }))
   app.use(routePhotosRouter({ photosDir }))
 
+  if (assistant) app.use('/api/assistant', assistantRouter({ db: database, store, fleetUrl, photosDir, ...assistant }))
+
   if (distDir) {
     app.use(express.static(distDir, { extensions: ['html'] }))
   }
@@ -89,6 +93,17 @@ if (isMain) {
     photosDir: process.env.PHOTOS_DIR || '/data/photos',
     fleetUrl: `http://127.0.0.1:${process.env.C2_FLEET_PORT || 3002}`,
     distDir: path.join(here, '..', 'dist'),
+    assistant: {
+      dir: process.env.C2_LLM_DIR || '/app/c2_llm',
+      timeZone: process.env.C2_TZ || undefined,
+      warm: true,
+      llm: {
+        url: process.env.C2_LLM_URL || 'http://127.0.0.1:11434',
+        model: process.env.C2_LLM_MODEL || 'qwen3.8:27b',
+        think: process.env.C2_LLM_THINK || 'low',
+        context: Number(process.env.C2_LLM_CONTEXT || 32768),
+      },
+    },
   })
   const server = app.listen(port, '0.0.0.0', () => console.log(`[c2_ui] listening on :${port}`))
   server.on('upgrade', fleetProxy.upgrade)

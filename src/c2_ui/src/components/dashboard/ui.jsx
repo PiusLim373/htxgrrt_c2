@@ -159,11 +159,11 @@ export function NavBadge({ live, navState }) {
 
 const LABEL = { fontSize: 10, letterSpacing: '0.08em', color: 'var(--text-dim)', whiteSpace: 'nowrap' }
 
-export function Reading({ label, value, unit }) {
+export function Reading({ label, value, unit, clip }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
       <span style={LABEL}>{label}</span>
-      <span className="val-mono" style={{ fontSize: 14, whiteSpace: 'nowrap', color: 'var(--text-h)' }}>
+      <span className={clip ? 'val-mono c2-ellipsis' : 'val-mono'} title={clip ? value : undefined} style={{ fontSize: 14, whiteSpace: 'nowrap', color: 'var(--text-h)' }}>
         {value ?? '—'}
         {value != null && unit && <span style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 3 }}>{unit}</span>}
       </span>

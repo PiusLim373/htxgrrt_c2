@@ -56,6 +56,8 @@ services:
     volumes:
       - ./c2_ui/dist:/app/dist:ro
       - ./c2_ui/server:/app/server:ro
+      # The assistant's instructions, read again for every message
+      - ./c2_llm:/app/c2_llm:ro
       - ${C2_DATA_DIR}/maps:/data/maps
       - ${C2_DATA_DIR}/photos:/data/photos:ro
     depends_on:

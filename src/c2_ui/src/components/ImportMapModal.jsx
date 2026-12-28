@@ -75,7 +75,7 @@ export function ImportMapModal({ open, onClose, onImported }) {
           <span>IMPORT FROM ROBOT</span>
           <button className="btn-icon" style={{ fontSize: 11, padding: '0 8px' }} onClick={onClose}>✕</button>
         </div>
-        <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
+        <div data-guide="import.form" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8, overflowY: 'auto' }}>
           <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5 }}>
             The map is copied into C2 with a new id. Importing the same map again makes another copy.
           </div>

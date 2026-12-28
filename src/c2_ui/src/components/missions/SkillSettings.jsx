@@ -127,7 +127,7 @@ export function SkillSettings({ workflow, graphs, robotTypes, activeGraphId, pla
   if (block) {
     const inAnomaly = pathTo(workflow.blocks, block.id).at(-2)?.type === 'va'
     return (
-      <aside key={block.id} className="wf-side wf-settings" aria-label="Skill settings">
+      <aside key={block.id} data-guide="wf.settings" className="wf-side wf-settings" aria-label="Skill settings">
         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
           <SkillIcon type={block.type} off={block.p.on === false} />
           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h)' }}>{SKILLS[block.type].name}</span>
@@ -144,7 +144,7 @@ export function SkillSettings({ workflow, graphs, robotTypes, activeGraphId, pla
   }
   const known = graphs.some((g) => g.id === workflow.graph_id)
   return (
-    <aside className="wf-side wf-settings" aria-label="Workflow settings">
+    <aside data-guide="wf.settings" className="wf-side wf-settings" aria-label="Workflow settings">
       <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-h)' }}>Workflow settings</span>
       <Field label="Name">
         <input style={{ ...field, ...(!workflow.name.trim() && { borderColor: 'var(--danger)' }) }} maxLength={80} value={workflow.name} onChange={(e) => onWorkflow({ name: e.target.value }, 'name')} />

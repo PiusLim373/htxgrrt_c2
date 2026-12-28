@@ -9,6 +9,8 @@ import math
 HEADING_TYPES = ('action', 'home', 'map_switch', 'pose', 'staging', 'charger')
 MATCH_TOL_M = 0.05
 MATCH_TOL_RAD = 0.05
+# A robot this close to a pin is at it
+AT_PIN_M = 0.5
 
 
 def route_order(pins):
@@ -42,6 +44,21 @@ def default_name(pin, pins):
 
 def display_name(pin, pins):
     return pin.get('label') or default_name(pin, pins)
+
+
+def is_at(pin, pose):
+    """Whether a robot at pose {map, x, y} stands at `pin`."""
+    return pose['map'] == pin['map'] \
+        and math.hypot(pin['x'] - pose['x'], pin['y'] - pose['y']) < AT_PIN_M
+
+
+def waypoint_at(pins, pose):
+    """{id, name} of the nearest route pin the robot stands at, or None."""
+    near = [p for p in pins if p.get('source') != 'mapping' and is_at(p, pose)] if pose else []
+    if not near:
+        return None
+    pin = min(near, key=lambda p: math.hypot(p['x'] - pose['x'], p['y'] - pose['y']))
+    return {'id': pin['id'], 'name': display_name(pin, pins)}
 
 
 def effective_yaw(pin):

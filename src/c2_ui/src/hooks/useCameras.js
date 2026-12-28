@@ -31,7 +31,7 @@ export function useCameras(missions) {
   }, [missions])
 
   const actions = useMemo(() => Object.fromEntries(
-    ['toggle', 'close', 'show', 'resize', 'enlarge', 'choose', 'place'].map((name) => [name, (...args) => setState((s) => cams[name](s, ...args))]),
+    ['toggle', 'open', 'close', 'show', 'resize', 'enlarge', 'choose', 'place'].map((name) => [name, (...args) => setState((s) => cams[name](s, ...args))]),
   ), [])
   return { ...actions, state, alarms }
 }
